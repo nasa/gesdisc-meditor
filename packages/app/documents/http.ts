@@ -35,6 +35,37 @@ async function createDocument(
     }
 }
 
+async function updateDocument(
+    document: any,
+    documentTitle: string,
+    modelName: string
+): Promise<ErrorData<Document>> {
+    try {
+        const response = await fetch(
+            `/meditor/api/models/${encodeURIComponent(
+                modelName
+            )}/documents/${encodeURIComponent(documentTitle)}`,
+            {
+                body: JSON.stringify(document),
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+            }
+        )
+
+        if (!response.ok) {
+            throw await getApiError(response)
+        }
+
+        const updatedDocument = await response.json()
+
+        return [null, updatedDocument]
+    } catch (error) {
+        return [error, null]
+    }
+}
+
 async function fetchDocument(
     documentTitle: string,
     modelName: string,
@@ -111,4 +142,10 @@ async function cloneDocument(
     }
 }
 
-export { createDocument, fetchDocument, fetchDocumentPublications, cloneDocument }
+export {
+    cloneDocument,
+    createDocument,
+    fetchDocument,
+    fetchDocumentPublications,
+    updateDocument,
+}

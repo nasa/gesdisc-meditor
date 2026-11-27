@@ -5,12 +5,14 @@ import modifyReviewPublishWorkflow from './__fixtures__/modify-review-publish.js
 import { getDb } from '../../lib/connections'
 import type { Db } from 'mongodb'
 import {
+    getInitNode,
     getTargetEdges,
     getTargetStatesFromWorkflow,
     getWorkflow,
     getWorkflowEdgeMatchingSourceAndTarget,
     getWorkflowForModel,
     getWorkflowNodeAndEdgesForState,
+    isInitialWorkflowState,
 } from '../service'
 
 describe('Workflows', () => {
@@ -95,6 +97,52 @@ describe('Workflows', () => {
                 expect(targetStates).toEqual(expectedTargetStates)
             }
         )
+    })
+
+    describe('isInitialWorkflowState', () => {
+        it('returns true for the state reachable via an edge from "Init"', () => {
+            expect(
+                isInitialWorkflowState(modifyReviewPublishWorkflow as any, 'Draft')
+            ).toBe(true)
+        })
+
+        it('returns false for any other state', () => {
+            expect(
+                isInitialWorkflowState(
+                    modifyReviewPublishWorkflow as any,
+                    'Under Review'
+                )
+            ).toBe(false)
+            expect(
+                isInitialWorkflowState(modifyReviewPublishWorkflow as any, 'Approved')
+            ).toBe(false)
+            expect(
+                isInitialWorkflowState(
+                    modifyReviewPublishWorkflow as any,
+                    'Published'
+                )
+            ).toBe(false)
+        })
+
+        it('returns false for a state that does not exist in the workflow', () => {
+            expect(
+                isInitialWorkflowState(
+                    modifyReviewPublishWorkflow as any,
+                    'Nonexistent'
+                )
+            ).toBe(false)
+        })
+    })
+
+    describe('getInitNode', () => {
+        it('returns the "Init" node of the workflow', () => {
+            const initNode = getInitNode(modifyReviewPublishWorkflow as any)
+
+            expect(initNode.id).toEqual('Init')
+            expect(initNode.privileges).toEqual([
+                { role: 'Author', privilege: ['create'] },
+            ])
+        })
     })
 
     describe('getWorkflowEdgeMatchingSourceAndTarget', () => {

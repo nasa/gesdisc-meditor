@@ -17,6 +17,7 @@ import { getCommentsForDocument } from '../../../comments/service'
 import { getDocument, getDocumentHistory } from '../../../documents/service'
 import { getModelWithWorkflow } from '../../../models/service'
 import { getServerSession } from '../../../auth/user'
+import { getInitNode, isInitialWorkflowState } from '../../../workflows/service'
 import { privilegesForModelAndWorkflowNode, rolesForModel } from 'auth/utilities'
 import { refreshDataInPlace } from '../../../lib/next'
 import { treeify } from '../../../lib/treeify'
@@ -28,6 +29,7 @@ import type { DocumentComment } from '../../../comments/types'
 import {
     createDocument as httpCreateDocument,
     fetchDocument,
+    updateDocument as httpUpdateDocument,
 } from '../../../documents/http'
 import type {
     DocumentHistory as History,
@@ -47,6 +49,8 @@ type PropsType = {
     version: string
     currentPrivileges: any[]
     currentActions: WorkflowEdge[]
+    isDocumentInInitialWorkflowState: boolean
+    userCanCreateDocuments: boolean
 }
 
 const EditDocumentPage = ({
@@ -58,6 +62,8 @@ const EditDocumentPage = ({
     pageDocument,
     currentPrivileges,
     currentActions,
+    isDocumentInInitialWorkflowState,
+    userCanCreateDocuments,
 }: PropsType) => {
     const router = useRouter()
     const params = router.query
@@ -112,6 +118,10 @@ const EditDocumentPage = ({
         getOldAndNewVersion(version)
     }
 
+    // mEditor's base design: creates a brand new document version, resetting the document back to its workflow's
+    // initial state (ex. "Draft") - this is what populates the document history/version list, and is unchanged
+    // for every model/workflow. This is always what the "Save as New Draft" button does, and it's also what the
+    // plain "Save" button does for a document that's still in its initial state (see the `onSave` prop below).
     async function saveDocument(document) {
         delete document._id
         delete document.banTransitions
@@ -120,6 +130,30 @@ const EditDocumentPage = ({
 
         const [error, _createdDocument] = await httpCreateDocument(
             document,
+            modelName
+        )
+
+        if (error) {
+            setErrorNotification(error.message ?? 'Failed to update the document')
+            return
+        }
+
+        setSuccessNotification('Successfully updated the document')
+
+        reloadDocument()
+    }
+
+    // updates the document's content IN PLACE, without resetting its workflow state or creating a new version.
+    // only ever wired up as "Save" for a document sitting in a non-initial state that has itself been granted the
+    // "edit" privilege - see the `onSave` prop below.
+    async function updateDocument(document) {
+        delete document._id
+        delete document['x-meditor']
+        delete document.banTransitions
+
+        const [error, _updatedDocument] = await httpUpdateDocument(
+            document,
+            documentTitle,
             modelName
         )
 
@@ -257,6 +291,14 @@ const EditDocumentPage = ({
         setToggleJSON(!toggleJSON)
     }
 
+    // true only when the user has been explicitly granted "edit" on this (non-initial) state - ex. workflow allowing
+    // edits while "Under Review". This is the one case where "Save" updates the document in place instead of
+    // creating a new Draft version.
+    const canEditInPlace =
+        currentPrivileges.includes('edit') && !isDocumentInInitialWorkflowState
+
+    const canSaveAsNewDraft = canEditInPlace && userCanCreateDocuments
+
     return (
         <div>
             <PageTitle title={[documentTitle, modelName]} />
@@ -368,7 +410,11 @@ const EditDocumentPage = ({
                 privileges={currentPrivileges}
                 form={form}
                 formData={formData}
-                onSave={saveDocument}
+                // "Save" creates a new Draft version by default (mEditor's base design); the one exception is a
+                // non-initial state that's itself been granted "edit", where "Save" instead updates in place
+                onSave={canEditInPlace ? updateDocument : saveDocument}
+                onSaveAsNewDraft={saveDocument}
+                showSaveAsNewDraft={canSaveAsNewDraft}
                 onUpdateState={updateDocumentState}
                 actions={currentActions}
                 showActions={
@@ -417,6 +463,8 @@ export async function getServerSideProps(ctx: NextPageContext) {
         decodeURIComponent(modelName.toString())
     )
 
+    console.log('model with workflow ', modelWithWorkflow)
+
     const currentPrivileges = privilegesForModelAndWorkflowNode(
         session.user,
         modelName.toString(),
@@ -428,6 +476,17 @@ export async function getServerSideProps(ctx: NextPageContext) {
             currentRoles.includes(edge.role)
         ) || []
 
+    const isDocumentInInitialWorkflowState = isInitialWorkflowState(
+        modelWithWorkflow.workflow,
+        pageDocument['x-meditor'].state
+    )
+
+    const userCanCreateDocuments = privilegesForModelAndWorkflowNode(
+        session.user,
+        modelName.toString(),
+        getInitNode(modelWithWorkflow.workflow)
+    ).includes('create')
+
     const props = {
         comments: !!commentsError ? null : treeify(comments),
         pageDocument: adaptDocumentToLegacyDocument(pageDocument),
@@ -435,6 +494,8 @@ export async function getServerSideProps(ctx: NextPageContext) {
         model: modelWithWorkflow,
         currentPrivileges,
         currentActions,
+        isDocumentInInitialWorkflowState,
+        userCanCreateDocuments,
     }
 
     return { props }

@@ -52,6 +52,9 @@ export type DocumentState = {
     target: string
     modifiedOn: string | null
     modifiedBy?: string
+    // a diff of document content changes made as part of this state transition,
+    // only present when content was updated alongside the transition (ex. editing while submitting for review)
+    changes?: Array<{ op: string; path: string; value?: unknown }>
 }
 
 export interface DocumentMessage {

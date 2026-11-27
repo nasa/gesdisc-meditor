@@ -1,9 +1,10 @@
 import assert from 'assert'
 import Fuse from 'fuse.js'
 import createError from 'http-errors'
-import { immutableJSONPatch, JSONPatchDocument } from 'immutable-json-patch'
+import { applyPatch, compare, type Operation } from 'fast-json-patch'
 import { validate } from 'jsonschema'
 import type { UserRole } from '../auth/types'
+import { privilegesForModelAndWorkflowNode } from '../auth/utilities'
 import type { ErrorData, User } from '../declarations'
 import {
     constructEmailMessageForStateChange,
@@ -17,7 +18,10 @@ import {
     getWebhookConfig,
     safelyPublishWebhookInvocationToQueue,
 } from '../webhooks/service'
-import { getTargetStatesFromWorkflow } from '../workflows/service'
+import {
+    getTargetStatesFromWorkflow,
+    isInitialWorkflowState,
+} from '../workflows/service'
 import { getDocumentsDb } from './db'
 import { legacyHandleModelChanges } from './service.legacy'
 
@@ -82,9 +86,7 @@ export async function createDocument(
 
         // validate that there is at least one edge going from "Init" to the initialState
         assert(
-            workflow.edges.some(
-                edge => edge.source === INIT_STATE && edge.target === initialState
-            ),
+            isInitialWorkflowState(workflow, initialState),
             new createError.BadRequest(
                 `The passed in state, ${initialState}, is not an initial node in the workflow`
             )
@@ -207,6 +209,136 @@ export async function getDocument(
         )
 
         return [null, document]
+    } catch (error) {
+        log.error(error)
+
+        return [error, null]
+    }
+}
+
+/**
+ * updates a document's content IN PLACE, without transitioning its workflow state.
+ *
+ * unlike `createDocument` (which always inserts a brand new document, re-rooting `x-meditor.states` at a fresh
+ * `Init -> Draft`-style entry), this preserves the document's existing state history, `publishedTo`, and any other
+ * `x-meditor` metadata untouched.
+ */
+export async function updateDocumentContent(
+    documentTitle: string,
+    modelName: string,
+    user: User,
+    updatedDocument: Document
+): Promise<ErrorData<Document>> {
+    try {
+        assert(user, new createError.Unauthorized('User is not logged in'))
+
+        const documentsDb = await getDocumentsDb()
+
+        // fetch the existing document so we know its current state
+        const [documentError, document] = await getDocument(
+            documentTitle,
+            modelName,
+            user
+        )
+
+        if (documentError) {
+            throw documentError
+        }
+
+        // get the model + workflow node matching the document's CURRENT state, not the workflow's initial node
+        const [modelWithWorkflowError, modelWithWorkflow] =
+            await getModelWithWorkflow(modelName, document['x-meditor'].state, {
+                populateMacroTemplates: true,
+            })
+
+        if (modelWithWorkflowError) {
+            throw modelWithWorkflowError
+        }
+
+        const { schema, titleProperty, workflow } = modelWithWorkflow
+
+        assert(
+            !isInitialWorkflowState(workflow, document['x-meditor'].state),
+            new createError.BadRequest(
+                `Cannot update a document in place while it is in its initial state (${document['x-meditor'].state}); saving in this state must create a new document version via createDocument instead.`
+            )
+        )
+
+        const userPrivileges = privilegesForModelAndWorkflowNode(
+            user,
+            modelName,
+            workflow.currentNode
+        )
+
+        assert(
+            userPrivileges.includes('edit'),
+            new createError.Forbidden(
+                `User does not have the "edit" privilege for the document's current state, ${document['x-meditor'].state}`
+            )
+        )
+
+        // strip client-synthetic fields that should never be written directly
+        const {
+            _id,
+            'x-meditor': _xMeditor,
+            banTransitions,
+            ...contentToUpdate
+        } = updatedDocument
+
+        //* The schema does not allow for our 'x-meditor' metadata property, so we have to allow all additional properties.
+        const schemaWithAdditionalProperties = {
+            ...JSON.parse(schema),
+            additionalProperties: true,
+        }
+        const { errors } = validate(contentToUpdate, schemaWithAdditionalProperties)
+
+        assert(
+            !errors.length || workflow.currentNode.allowValidationErrors,
+            new createError.BadRequest(
+                `Document "${
+                    contentToUpdate[titleProperty]
+                }" does not validate against the schema for model "${modelName}": ${JSON.stringify(
+                    errors.map(formatValidationErrorMessage)
+                )}`
+            )
+        )
+
+        await documentsDb.updateDocumentContent(document, contentToUpdate, user.uid)
+
+        // get the updated document from the database
+        const [updatedDocumentError, refetchedDocument] = await getDocument(
+            documentTitle,
+            modelName,
+            user
+        )
+
+        if (updatedDocumentError) {
+            throw updatedDocumentError
+        }
+
+        // Get the optional webhook URL from the workflow.
+        const [firstCurrentEdge] = workflow.currentEdges ?? []
+        const [_webhookConfigError, webhookConfig = null] = getWebhookConfig(
+            firstCurrentEdge?.webhookURL
+        )
+
+        // If there is a matching webhook URL, get the underlying webhook config and add the webhook request to the queue.
+        if (webhookConfig) {
+            safelyPublishWebhookInvocationToQueue(webhookConfig, {
+                model: modelWithWorkflow,
+                document: refetchedDocument,
+                state: document['x-meditor'].state,
+            })
+        }
+
+        // notify subscribers of the updated content, same as a workflow state change would
+        safelyPublishDocumentChangeToQueue(
+            modelWithWorkflow,
+            refetchedDocument,
+            document['x-meditor'].state
+        )
+
+        return [null, refetchedDocument]
     } catch (error) {
         log.error(error)
 
@@ -406,7 +538,7 @@ export async function bulkPatchDocuments(
     documentTitles: Array<string>,
     modelName: string,
     user: User,
-    operations: JSONPatchDocument
+    operations: Operation[]
 ) {
     try {
         const result = await Promise.allSettled(
@@ -447,7 +579,7 @@ export async function patchDocument(
     documentTitle: string,
     modelName: string,
     user: User,
-    operations: JSONPatchDocument
+    operations: Operation[]
 ): Promise<ErrorData<{ insertedDocument: Document; location: string }>> {
     try {
         // get the existing document, we'll perform all patch operations on the database copy of a document
@@ -519,6 +651,22 @@ export async function changeDocumentState(
 
         // try to construct a new state, this will throw if any of the business rules fail
         const state = await constructNewDocumentState(document, model, newState, user)
+
+        // if content is being updated alongside the state transition, record a diff of what changed as part of
+        // this state history entry, so reviewers can see what changed between workflow steps
+        if (options?.dangerouslyUpdateDocumentProperties) {
+            const { _id, 'x-meditor': _xMeditor, ...oldContent } = document
+            const {
+                _id: _newId,
+                'x-meditor': _newXMeditor,
+                ...newContent
+            } = options.dangerouslyUpdateDocumentProperties
+            const changes = compare(oldContent, newContent)
+
+            if (changes.length) {
+                state.changes = changes
+            }
+        }
 
         // got a new state, update the documents state in the database
         await documentsDb.addDocumentStateChange(
@@ -895,12 +1043,11 @@ function getWorkflowEdgesMatchingSourceAndTarget(
     )
 }
 
-function jsonPatch(
-    document: Document,
-    operations: JSONPatchDocument
-): ErrorData<Document> {
+function jsonPatch(document: Document, operations: Operation[]): ErrorData<Document> {
     try {
-        return [null, immutableJSONPatch(document, operations)]
+        const { newDocument } = applyPatch(document, operations, false, false)
+
+        return [null, newDocument]
     } catch (err) {
         console.error(err)
         return [err, null]

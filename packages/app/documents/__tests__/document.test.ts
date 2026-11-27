@@ -29,6 +29,7 @@ import { getDb } from '../../lib/connections'
 import { wait } from '../../utils/time'
 import type { Db } from 'mongodb'
 import {
+    bulkPatchDocuments,
     changeDocumentState,
     cloneDocument,
     createDocument,
@@ -40,7 +41,9 @@ import {
     getDocumentPublications,
     getDocumentsForModel,
     isPublishableWithWorkflowSupport,
+    patchDocument,
     strictValidateDocument,
+    updateDocumentContent,
 } from '../service'
 
 describe('Documents', () => {
@@ -121,6 +124,9 @@ describe('Documents', () => {
                 { model: 'News', role: 'Author' },
                 { model: 'News', role: 'Reviewer' },
                 { model: 'Tags', role: 'Author' },
+                // createDocument requires the user to have at least one role for the target model
+                { model: 'Alerts', role: 'Author' },
+                { model: 'Testing Two Initial Nodes', role: 'Author' },
             ],
             name: 'John Doe',
         }
@@ -228,11 +234,7 @@ describe('Documents', () => {
         })
 
         test('attempts to publish document change to queue', async () => {
-            const [error, { insertedDocument }] = await createDocument(
-                minimalAlert,
-                'Alerts',
-                user
-            )
+            await createDocument(minimalAlert, 'Alerts', user)
 
             expect(queueSpy).toHaveBeenCalledTimes(1)
         })
@@ -1050,6 +1052,510 @@ describe('Documents', () => {
             //* Publishing is a side effect; we do not await it in our code.
             await wait(1000)
             expect(queueSpy).toHaveBeenCalledTimes(1)
+        })
+
+        it('updates document content in place when dangerouslyUpdateDocumentProperties is provided alongside a transition', async () => {
+            const [error, document] = await changeDocumentState(
+                HowDoIFAQ.title,
+                'FAQs',
+                'Under Review',
+                user_FAQAuthorAndReviewer,
+                {
+                    disableEmailNotifications: true,
+                    disableQueuePublication: true,
+                    dangerouslyUpdateDocumentProperties: {
+                        ...(HowDoIFAQ as any),
+                        answer: '<p>There are several ways, updated while submitting for review.</p>\n',
+                    },
+                }
+            )
+
+            expect(error).toBeNull()
+            expect(document['x-meditor'].state).toEqual('Under Review')
+            expect(document.answer).toEqual(
+                '<p>There are several ways, updated while submitting for review.</p>\n'
+            )
+        })
+
+        it('records a diff of content changes on the new state entry when content changes alongside a transition', async () => {
+            const [error, document] = await changeDocumentState(
+                HowDoIFAQ.title,
+                'FAQs',
+                'Under Review',
+                user_FAQAuthorAndReviewer,
+                {
+                    disableEmailNotifications: true,
+                    disableQueuePublication: true,
+                    dangerouslyUpdateDocumentProperties: {
+                        ...(HowDoIFAQ as any),
+                        answer: '<p>There are several ways, updated while submitting for review.</p>\n',
+                    },
+                }
+            )
+
+            expect(error).toBeNull()
+            const [lastState] = document['x-meditor'].states.slice(-1)
+            expect(lastState.source).toEqual('Draft')
+            expect(lastState.target).toEqual('Under Review')
+            expect(lastState.changes).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({ op: 'replace', path: '/answer' }),
+                ])
+            )
+        })
+
+        it('does not record a diff when dangerouslyUpdateDocumentProperties does not actually change content', async () => {
+            const [error, document] = await changeDocumentState(
+                HowDoIFAQ.title,
+                'FAQs',
+                'Under Review',
+                user_FAQAuthorAndReviewer,
+                {
+                    disableEmailNotifications: true,
+                    disableQueuePublication: true,
+                    dangerouslyUpdateDocumentProperties: { ...(HowDoIFAQ as any) },
+                }
+            )
+
+            expect(error).toBeNull()
+            const [lastState] = document['x-meditor'].states.slice(-1)
+            expect(lastState.changes).toBeUndefined()
+        })
+    })
+
+    describe('updateDocumentContent', () => {
+        const queueSpy = jest.spyOn<typeof nats, any>(
+            nats,
+            'publishMessageToQueueChannel'
+        )
+
+        // FAQs uses the Modify-Review-Publish workflow, where "Author" is granted the "edit" privilege on
+        // "Under Review" (but has no outgoing transition edges from that state), and "Reviewer" is only
+        // granted "comment" on "Under Review"
+        const user_FAQAuthorOnly = {
+            id: 'a-db-id',
+            uid: 'author-only',
+            created: 1052283628409,
+            emailAddress: 'author@example.com',
+            firstName: 'Author',
+            lastAccessed: 1000000000000,
+            lastName: 'Only',
+            roles: [{ model: 'FAQs', role: 'Author' }],
+            name: 'Author Only',
+        }
+
+        const user_FAQReviewerOnly = {
+            id: 'a-db-id-2',
+            uid: 'reviewer-only',
+            created: 1052283628409,
+            emailAddress: 'reviewer@example.com',
+            firstName: 'Reviewer',
+            lastAccessed: 1000000000000,
+            lastName: 'Only',
+            roles: [{ model: 'FAQs', role: 'Reviewer' }],
+            name: 'Reviewer Only',
+        }
+
+        beforeEach(async () => {
+            await db.collection('FAQs').insertOne(HowDoIFAQ)
+
+            queueSpy.mockImplementation(async () => {
+                return Promise.resolve()
+            })
+        })
+
+        afterEach(async () => {
+            await db.collection('FAQs').deleteMany({})
+            queueSpy.mockClear()
+        })
+
+        it('updates document content in place while the document is "Under Review", without creating a new document or a new state entry', async () => {
+            // move the document to "Under Review" first - Author has no outgoing transition from here,
+            // so the only way to save further edits is the plain "Save" (updateDocumentContent) path
+            await changeDocumentState(
+                HowDoIFAQ.title,
+                'FAQs',
+                'Under Review',
+                user_FAQAuthorOnly,
+                { disableEmailNotifications: true, disableQueuePublication: true }
+            )
+
+            const baselineCount = await db.collection('FAQs').countDocuments()
+            const [, documentBeforeSave] = await getDocument(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthorOnly
+            )
+
+            const [error, updatedDocument] = await updateDocumentContent(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthorOnly,
+                {
+                    ...documentBeforeSave,
+                    answer: '<p>Updated while Under Review.</p>\n',
+                }
+            )
+
+            expect(error).toBeNull()
+            expect(updatedDocument.answer).toEqual(
+                '<p>Updated while Under Review.</p>\n'
+            )
+            // still "Under Review" - saving content should not reset or advance the workflow state
+            expect(updatedDocument['x-meditor'].state).toEqual('Under Review')
+            // no new history entry was created for the content-only save
+            expect(updatedDocument['x-meditor'].states).toEqual(
+                documentBeforeSave['x-meditor'].states
+            )
+            // the document was updated in place, not inserted as a new document
+            expect(await db.collection('FAQs').countDocuments()).toEqual(
+                baselineCount
+            )
+        })
+
+        it('returns Forbidden and makes no changes when the user does not have the "edit" privilege for the current state', async () => {
+            await changeDocumentState(
+                HowDoIFAQ.title,
+                'FAQs',
+                'Under Review',
+                user_FAQAuthorOnly,
+                { disableEmailNotifications: true, disableQueuePublication: true }
+            )
+
+            const [, documentBeforeSave] = await getDocument(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQReviewerOnly
+            )
+
+            const [error, updatedDocument] = await updateDocumentContent(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQReviewerOnly, // Reviewer only has "comment" on "Under Review", not "edit"
+                {
+                    ...documentBeforeSave,
+                    answer: '<p>Attempted edit by a Reviewer.</p>\n',
+                }
+            )
+
+            expect(error).toMatchInlineSnapshot(
+                `[ForbiddenError: User does not have the "edit" privilege for the document's current state, Under Review]`
+            )
+            expect(updatedDocument).toBeNull()
+
+            const [, documentAfterAttempt] = await getDocument(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthorOnly
+            )
+            expect(documentAfterAttempt.answer).toEqual(HowDoIFAQ.answer)
+        })
+
+        it('preserves existing x-meditor metadata - including custom sub-fields and publishedTo - when saving content', async () => {
+            await changeDocumentState(
+                HowDoIFAQ.title,
+                'FAQs',
+                'Under Review',
+                user_FAQAuthorOnly,
+                { disableEmailNotifications: true, disableQueuePublication: true }
+            )
+
+            // simulate a document with metadata set by something other than the standard UI flow
+            // (ex. a custom field pushed by an external API integration, and an existing publication record)
+            await db.collection('FAQs').updateOne(
+                { title: HowDoIFAQ.title },
+                {
+                    $set: {
+                        'x-meditor.customField': 'set-by-external-api',
+                        'x-meditor.publishedTo': [
+                            {
+                                target: 'cmr',
+                                message: 'Published to CMR',
+                                statusCode: 200,
+                                publishedOn: 1234567890,
+                            },
+                        ],
+                    },
+                }
+            )
+
+            const [, documentBeforeSave] = await getDocument(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthorOnly
+            )
+
+            const [error, updatedDocument] = await updateDocumentContent(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthorOnly,
+                {
+                    ...documentBeforeSave,
+                    answer: '<p>Edited while Under Review.</p>\n',
+                }
+            )
+
+            expect(error).toBeNull()
+            expect(updatedDocument.answer).toEqual(
+                '<p>Edited while Under Review.</p>\n'
+            )
+            expect((updatedDocument['x-meditor'] as any).customField).toEqual(
+                'set-by-external-api'
+            )
+            expect(updatedDocument['x-meditor'].publishedTo).toEqual([
+                expect.objectContaining({ target: 'cmr' }),
+            ])
+        })
+
+        it('publishes the updated content to the subscriber queue', async () => {
+            await changeDocumentState(
+                HowDoIFAQ.title,
+                'FAQs',
+                'Under Review',
+                user_FAQAuthorOnly,
+                { disableEmailNotifications: true, disableQueuePublication: true }
+            )
+
+            const [, documentBeforeSave] = await getDocument(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthorOnly
+            )
+
+            const [error] = await updateDocumentContent(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthorOnly,
+                {
+                    ...documentBeforeSave,
+                    answer: '<p>Edited while Under Review.</p>\n',
+                }
+            )
+
+            expect(error).toBeNull()
+
+            //* Publishing is a side effect; we do not await it in our code.
+            await wait(1000)
+            expect(queueSpy).toHaveBeenCalledTimes(1)
+            expect(queueSpy).toHaveBeenCalledWith(
+                'FAQs',
+                expect.objectContaining({
+                    state: 'Under Review',
+                    document: expect.objectContaining({
+                        answer: '<p>Edited while Under Review.</p>\n',
+                    }),
+                })
+            )
+        })
+
+        it('returns BadRequest and makes no changes when the document is in its initial workflow state (ex. "Draft")', async () => {
+            // mEditor's base design: saving while in the initial state must always create a new document version
+            // (via createDocument) - updateDocumentContent must refuse to update in place here, regardless of
+            // whether the user otherwise has the "edit" privilege on that state
+            const baselineCount = await db.collection('FAQs').countDocuments()
+            const [, documentBeforeSave] = await getDocument(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthorOnly
+            )
+
+            const [error, updatedDocument] = await updateDocumentContent(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthorOnly,
+                {
+                    ...documentBeforeSave,
+                    answer: '<p>Attempted edit while in Draft.</p>\n',
+                }
+            )
+
+            expect(error).toMatchInlineSnapshot(
+                `[BadRequestError: Cannot update a document in place while it is in its initial state (Draft); saving in this state must create a new document version via createDocument instead.]`
+            )
+            expect(updatedDocument).toBeNull()
+
+            const [, documentAfterAttempt] = await getDocument(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthorOnly
+            )
+            expect(documentAfterAttempt.answer).toEqual(HowDoIFAQ.answer)
+            expect(await db.collection('FAQs').countDocuments()).toEqual(
+                baselineCount
+            )
+        })
+    })
+
+    describe('patchDocument', () => {
+        const user_FAQAuthor = {
+            id: 'a-db-id',
+            uid: 'author-only',
+            created: 1052283628409,
+            emailAddress: 'author@example.com',
+            firstName: 'Author',
+            lastAccessed: 1000000000000,
+            lastName: 'Only',
+            roles: [{ model: 'FAQs', role: 'Author' }],
+            name: 'Author Only',
+        }
+
+        beforeEach(async () => {
+            await db.collection('FAQs').insertOne(HowDoIFAQ)
+        })
+
+        afterEach(async () => {
+            await db.collection('FAQs').deleteMany({})
+        })
+
+        it('applies JSON Patch operations and creates a new document version with the patched content', async () => {
+            const [error, result] = await patchDocument(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthor,
+                [
+                    {
+                        op: 'replace',
+                        path: '/answer',
+                        value: '<p>Patched answer.</p>\n',
+                    },
+                ]
+            )
+
+            expect(error).toBeNull()
+            expect(result.insertedDocument.title).toEqual(HowDoIFAQ.title)
+            expect(result.insertedDocument.answer).toEqual('<p>Patched answer.</p>\n')
+
+            // patchDocument creates a NEW document version (same as createDocument), confirm it was persisted
+            const [, persistedDocument] = await getDocument(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthor
+            )
+            expect(persistedDocument.answer).toEqual('<p>Patched answer.</p>\n')
+        })
+
+        it('supports adding a new field via a patch operation', async () => {
+            const [error, result] = await patchDocument(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthor,
+                [{ op: 'add', path: '/notes', value: 'Added via JSON Patch' }]
+            )
+
+            expect(error).toBeNull()
+            expect(result.insertedDocument.notes).toEqual('Added via JSON Patch')
+        })
+
+        it('does not mutate the originally fetched document while applying the patch', async () => {
+            const [, documentBeforePatch] = await getDocument(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthor
+            )
+
+            await patchDocument(HowDoIFAQ.title, 'FAQs', user_FAQAuthor, [
+                { op: 'replace', path: '/answer', value: '<p>Changed.</p>\n' },
+            ])
+
+            // the object reference we fetched before patching must remain untouched
+            expect(documentBeforePatch.answer).toEqual(HowDoIFAQ.answer)
+        })
+
+        it('returns a BadRequest error when a patch operation targets a path that cannot be resolved', async () => {
+            const [error, result] = await patchDocument(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthor,
+                [{ op: 'replace', path: '/does/not/exist', value: 'x' }]
+            )
+
+            expect(result).toBeNull()
+            expect(error).not.toBeNull()
+            expect(error.status).toEqual(400)
+        })
+
+        it('returns a BadRequest error when a "test" operation fails', async () => {
+            const [error, result] = await patchDocument(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthor,
+                [
+                    {
+                        op: 'test',
+                        path: '/answer',
+                        value: 'this is not the current value',
+                    },
+                ]
+            )
+
+            expect(result).toBeNull()
+            expect(error).not.toBeNull()
+            expect(error.status).toEqual(400)
+        })
+    })
+
+    describe('bulkPatchDocuments', () => {
+        const user_FAQAuthor = {
+            id: 'a-db-id',
+            uid: 'author-only',
+            created: 1052283628409,
+            emailAddress: 'author@example.com',
+            firstName: 'Author',
+            lastAccessed: 1000000000000,
+            lastName: 'Only',
+            roles: [{ model: 'FAQs', role: 'Author' }],
+            name: 'Author Only',
+        }
+
+        beforeEach(async () => {
+            await db.collection('FAQs').insertOne(HowDoIFAQ)
+            await db.collection('FAQs').insertOne(WhereDoIFAQ)
+        })
+
+        afterEach(async () => {
+            await db.collection('FAQs').deleteMany({})
+        })
+
+        it('applies the same patch to multiple documents and reports a per-title success status', async () => {
+            const [error, results] = await bulkPatchDocuments(
+                [HowDoIFAQ.title, WhereDoIFAQ.title],
+                'FAQs',
+                user_FAQAuthor,
+                [{ op: 'add', path: '/notes', value: 'bulk updated' }]
+            )
+
+            expect(error).toBeNull()
+            expect(results).toEqual([
+                { title: HowDoIFAQ.title, status: 200 },
+                { title: WhereDoIFAQ.title, status: 200 },
+            ])
+
+            const [, howDoI] = await getDocument(
+                HowDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthor
+            )
+            const [, whereDoI] = await getDocument(
+                WhereDoIFAQ.title,
+                'FAQs',
+                user_FAQAuthor
+            )
+            expect(howDoI.notes).toEqual('bulk updated')
+            expect(whereDoI.notes).toEqual('bulk updated')
+        })
+
+        it('reports a per-title error without failing the whole batch when one document cannot be patched', async () => {
+            const [error, results] = await bulkPatchDocuments(
+                ['A Title That Does Not Exist', HowDoIFAQ.title],
+                'FAQs',
+                user_FAQAuthor,
+                [{ op: 'add', path: '/notes', value: 'bulk updated' }]
+            )
+
+            expect(error).toBeNull()
+            expect(results[0].status).toEqual(404)
+            expect(results[0].error).toMatch(/was not found/)
+            expect(results[1]).toEqual({ title: HowDoIFAQ.title, status: 200 })
         })
     })
 

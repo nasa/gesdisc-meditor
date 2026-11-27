@@ -1,6 +1,6 @@
-import { onlyUnique } from 'utils/array'
-import { User } from 'declarations'
-import { WorkflowNode } from 'workflows/types'
+import { onlyUnique } from '../utils/array'
+import { User } from '../declarations'
+import { WorkflowNode } from '../workflows/types'
 
 export function rolesForModel(
     user: User | undefined,

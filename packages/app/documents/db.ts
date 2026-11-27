@@ -420,6 +420,35 @@ class DocumentsDb {
     }
 
     /**
+     * updates a document's content IN PLACE, without transitioning its workflow state and without creating a new version.
+     */
+    async updateDocumentContent(
+        document: Document,
+        documentPropertiesToUpdate: Document,
+        modifiedBy: string
+    ) {
+        // pull out the _id and x-meditor fields, these should never be set directly by this method
+        const {
+            _id,
+            'x-meditor': xMeditor,
+            ...contentToUpdate
+        } = documentPropertiesToUpdate
+
+        await this.#db.collection(document['x-meditor'].model).updateOne(
+            {
+                _id: new ObjectId(document._id),
+            },
+            {
+                $set: {
+                    ...contentToUpdate,
+                    'x-meditor.modifiedOn': new Date().toISOString(),
+                    'x-meditor.modifiedBy': modifiedBy,
+                },
+            }
+        )
+    }
+
+    /**
      * we don't actually delete things from the database, rather we set deleted properties so the documents are no longer included
      * in query results. This allows documents to be recovered if accidentally deleted (which has happened more than a few times)
      */

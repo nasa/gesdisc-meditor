@@ -20,6 +20,10 @@ const FormActions = ({
     form,
     formData,
     onSave,
+    // when true, shows a second "Save as New Draft" button alongside "Save"
+    showSaveAsNewDraft = false,
+    // only needed when `showSaveAsNewDraft` is true
+    onSaveAsNewDraft = null,
     onUpdateState = (target: string) => {},
     onDelete = null,
     CustomActions = null,
@@ -32,6 +36,7 @@ const FormActions = ({
     const [initialFormData, setInitialFormData] = useState(null)
     const [isDirty, setIsDirty] = useState(false)
     const [isSaving, setIsSaving] = useState(false)
+    const [isSavingAsNewDraft, setIsSavingAsNewDraft] = useState(false)
 
     useEffect(() => {
         if (!formData) return
@@ -83,7 +88,11 @@ const FormActions = ({
         }
     }
 
-    async function handleSave(largeModel: boolean) {
+    async function handleSave(
+        largeModel: boolean,
+        saveFn: (formData: any) => void = onSave,
+        setIsSavingFn: (isSaving: boolean) => void = setIsSaving
+    ) {
         if (largeModel) {
             // This hack is in place to handle RJSF's ajv8 validator performance issues.
             await wait(500)
@@ -100,7 +109,7 @@ const FormActions = ({
             )
         ) {
             // not saving because we need to address broken links
-            setIsSaving(false)
+            setIsSavingFn(false)
 
             return
         }
@@ -119,7 +128,7 @@ const FormActions = ({
 
             if (errors.length) {
                 // not saving because we need to address errors
-                setIsSaving(false)
+                setIsSavingFn(false)
 
                 // errors are printed above the save button, pushing it down. scroll it back
                 setTimeout(() => {
@@ -135,7 +144,7 @@ const FormActions = ({
         }
 
         setIsDirty(false)
-        onSave(formData)
+        saveFn(formData)
     }
 
     function handleStateUpdate(target) {
@@ -212,6 +221,35 @@ const FormActions = ({
                     >
                         Save
                         {isSaving && (
+                            <Spinner
+                                animation="border"
+                                role="status"
+                                size="sm"
+                                variant="light"
+                                className="ml-2"
+                            >
+                                <span className="sr-only">Saving&hellip;</span>
+                            </Spinner>
+                        )}
+                    </Button>
+                )}
+
+                {canSave && showSaveAsNewDraft && (
+                    <Button
+                        className={styles.button}
+                        variant="secondary"
+                        onClick={async () => {
+                            setIsSavingAsNewDraft(true)
+
+                            await handleSave(
+                                largeModel,
+                                onSaveAsNewDraft,
+                                setIsSavingAsNewDraft
+                            )
+                        }}
+                    >
+                        Save as New Draft
+                        {isSavingAsNewDraft && (
                             <Spinner
                                 animation="border"
                                 role="status"

@@ -10,7 +10,7 @@ import {
     bulkDocumentHeadersSchema,
     patchDocumentsInputSchema,
 } from 'documents/schema'
-import type { JSONPatchDocument } from 'immutable-json-patch'
+import type { Operation } from 'fast-json-patch'
 import type { NextApiRequest, NextApiResponse } from 'next'
 import type { ZodError } from 'zod'
 
@@ -45,7 +45,7 @@ const handler = async (req: NextApiRequest, res: NextApiResponse) => {
         .map(title => title.trim().replace(/^"/, '').replace(/"$/, ''))
 
     //* we'll also parse the list of operations the user requested, this will ensure they match the right format for the JSON patch spec
-    const [parsingError, operations] = parseZodAsErrorData<JSONPatchDocument>(
+    const [parsingError, operations] = parseZodAsErrorData<Operation[]>(
         patchDocumentsInputSchema,
         req.body
     )

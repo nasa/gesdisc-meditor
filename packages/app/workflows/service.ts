@@ -125,6 +125,26 @@ export function getTargetStatesFromWorkflow(
         .map(edge => edge.target)
 }
 
+export const INIT_NODE_ID = 'Init'
+
+/**
+ * a document is in its workflow's "initial state" (ex. "Draft") when there's an edge from the special "Init" node
+ * to its current state.
+ */
+export function isInitialWorkflowState(workflow: Workflow, state: string): boolean {
+    return workflow.edges.some(
+        edge => edge.source === INIT_NODE_ID && edge.target === state
+    )
+}
+
+/**
+ * the special "Init" node, whose privileges determine who may create brand new documents in this workflow
+ * (ex. the "create" privilege).
+ */
+export function getInitNode(workflow: Workflow) {
+    return workflow.nodes.find(node => node.id === INIT_NODE_ID)
+}
+
 /**
  * For a given workflow `state` (ex. "Draft"), this function returns the full workflow node and any edges
  * branching from that node
