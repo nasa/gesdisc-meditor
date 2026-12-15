@@ -16,8 +16,6 @@ import type {
     UpdatePresenceInput,
 } from './types'
 
-const UNAUTHORIZED_MESSAGE = 'User is not authorized to perform this action.'
-
 /**
  * Records or updates a browser session's live presence on a document and returns the current
  * fresh collaborator list for SSE broadcasting.
@@ -39,7 +37,7 @@ export async function updateDocumentPresence({
     isEditing,
 }: UpdatePresenceInput): Promise<ErrorData<CollaboratorPresence[]>> {
     try {
-        assert(user?.uid, new createError.Unauthorized(UNAUTHORIZED_MESSAGE))
+        assert(user?.uid, new createError.Unauthorized())
 
         const [modelError, modelWithWorkflow] = await getModelWithWorkflow(modelName)
 
@@ -130,6 +128,28 @@ export async function getModelPresence({
 }
 
 /**
+ * Refreshes a user's `updatedAt` timestamp on each ~25s SSE keep-alive tick so long-lived open
+ * tabs stay inside the 90s freshness window without requiring client-side polling.
+ */
+export async function touchDocumentPresence({
+    uid,
+    modelName,
+    documentTitle,
+}: PresenceKey): Promise<ErrorData<void>> {
+    try {
+        const presenceDb = await getPresenceDb()
+
+        await presenceDb.touchPresence({ uid, modelName, documentTitle })
+
+        return [null, undefined]
+    } catch (error) {
+        log.error(error)
+
+        return [error, null]
+    }
+}
+
+/**
  * Removes a user's presence record for a document (invoked once their last SSE tab closes) and
  * returns the remaining collaborators so the caller can broadcast the updated presence state.
  */
@@ -202,7 +222,7 @@ export async function resolveDocumentConflict({
     user,
 }: ResolveDocumentConflictInput): Promise<ErrorData<DocumentConflict>> {
     try {
-        assert(user?.uid, new createError.Unauthorized(UNAUTHORIZED_MESSAGE))
+        assert(user?.uid, new createError.Unauthorized())
 
         const conflictsDb = await getConflictsDb()
         const resolved = await conflictsDb.resolveConflict({
