@@ -294,8 +294,8 @@ export async function getConflictsDb() {
  * Persistence layer for live browser editing/viewing sessions in `collaboration-presence`.
  *
  * External context & invariants:
- * - Only authenticated browser sessions belong here. Bulk API scripts (e.g., `meditor-api-scripts`)
- *   never write to this collection so transient script runs do not appear as live UI avatars.
+ * - Only authenticated browser sessions belong here. Automated API clients never write to this
+ *   collection so transient script runs do not appear as live UI avatars.
  * - Freshness is enforced in two layers: every read applies a query-time cutoff so stale sessions
  *   disappear immediately (MongoDB's background TTL monitor only sweeps roughly every 60s), while
  *   the TTL index cleans up orphaned records left behind by an abrupt container restart.

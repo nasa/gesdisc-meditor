@@ -127,3 +127,38 @@ export type ResolveDocumentConflictInput = Pick<
 > & {
     user: User
 }
+
+export type CollaborationPublisher = {
+    publish: (input: PublishInput) => void
+}
+
+export type PreviousDocumentSnapshot = {
+    modifiedOn: string
+    modifiedBy: string
+}
+
+export type PreviousStateChangeSnapshot = {
+    source: string
+    modifiedOn: string
+    modifiedBy?: string
+}
+
+export type HandleDocumentSavedInput = DocumentKey & {
+    actorUid: string
+    documentModifiedOn: string
+    incomingModifiedOn?: string
+    previousVersion: PreviousDocumentSnapshot | null
+    skipVersionChecks?: boolean
+    hub?: CollaborationPublisher
+}
+
+export type HandleDocumentStateChangedInput = DocumentKey & {
+    actorUid: string
+    newState: string
+    documentModifiedOn: string
+    documentModifiedBy: string
+    stateChangedOn: string
+    expectedVersion?: string
+    previousStateChange: PreviousStateChangeSnapshot | null
+    hub?: CollaborationPublisher
+}
