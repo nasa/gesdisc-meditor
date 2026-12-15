@@ -1,5 +1,7 @@
 process.env.LOG_LEVEL = 'off' // turn off log messages
-process.env.DB_NAME = 'mock-meditor'
+// Isolate each parallel Jest worker in its own database inside the shared in-memory MongoDB
+// instance so concurrent suites' `afterEach` collection wipes cannot collide.
+process.env.DB_NAME = `mock-meditor-${process.env.JEST_WORKER_ID || '1'}`
 process.env.MEDITOR_NATS_NOTIFICATIONS_CHANNEL = 'meditor-notifications-test'
 process.env.APP_SECRET = 'test'
 
