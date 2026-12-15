@@ -76,8 +76,6 @@ export type UserModelActivity = {
     lastWriteAt: string
 }
 
-export type ActivityKey = Pick<UserModelActivity, 'uid' | 'modelName'>
-
 export type UserModelActivityRecord = ActivityKey & {
     lastWriteAt: Date
 }
@@ -86,6 +84,28 @@ export type ActivityLookupInput = {
     modelName: UserModelActivity['modelName']
     uids: UserModelActivity['uid'][]
 }
+
+export type CollaborationEvent =
+    | { type: 'presence'; data: { collaborators: CollaboratorPresence[] } }
+    | {
+          type: 'documentSaved'
+          data: DocumentKey & { actorUid: string; modifiedOn: string }
+      }
+    | {
+          type: 'stateChanged'
+          data: DocumentKey & { actorUid: string; state: string; modifiedOn: string }
+      }
+    | { type: 'conflict'; data: { conflict: DocumentConflict } }
+
+export type ConnectionRegistrationInput = PresenceKey & { connectionId: string }
+
+export type SubscribeInput = DocumentKey & {
+    listener: (event: CollaborationEvent) => void
+}
+
+export type PublishInput = DocumentKey & { event: CollaborationEvent }
+
+export type ActivityKey = Pick<UserModelActivity, 'uid' | 'modelName'>
 
 export type ModelKey = Pick<CollaboratorPresence, 'modelName'>
 
