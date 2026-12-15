@@ -106,3 +106,27 @@ export async function parseResponse(response: Response) {
             return await response.text()
     }
 }
+
+/**
+ * Decodes a single pass of URI percent-encoding, returning the original string intact if it is
+ * not valid percent-encoded text.
+ *
+ * External context & invariants:
+ * - Next.js Pages Router already runs one URI decode pass before populating `request.query`.
+ *   mEditor routes still perform a second decode pass so double-encoded path separators (such as
+ *   `%252F`, used by email links and clients to keep `/` inside a single URL segment through
+ *   reverse proxies) resolve back to `/`.
+ * - If a document title contains a literal `%` (e.g., `"100% Cloud Cover"`), Next.js decodes
+ *   `%25` -> `%` and a bare `decodeURIComponent` throws `URIError` (HTTP 500). Catching
+ *   `URIError` preserves the literal string safely.
+ * - Intentionally runs a single pass rather than looping until stable so behavior stays
+ *   consistent with the rest of `pages/api/` and avoids over-decoding legitimate percent-hex
+ *   substrings.
+ */
+export function safeDecodeURIComponent(value: string): string {
+    try {
+        return decodeURIComponent(value)
+    } catch {
+        return value
+    }
+}
