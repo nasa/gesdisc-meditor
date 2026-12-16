@@ -14,6 +14,9 @@ import type { WorkflowEdge } from '../workflows/types'
 import type { UserContactInformation } from '../auth/types'
 import type { Document } from '../documents/types'
 import type { EmailMessage, EmailMessageLink } from './types'
+import { formatUserForEmail } from './format'
+
+export { formatUserForEmail }
 
 export async function constructEmailMessageForStateChange(
     model: ModelWithWorkflow,
@@ -197,19 +200,6 @@ export async function getUsersToCc(
 
     // fetch and return the users contact info
     return usersDb.getContactInformationForUsers(ccs)
-}
-
-/**
- * returns an email formatted user (ex. '"John Snow" <johnsnow@mock.nasa.gov>')
- */
-export function formatUserForEmail(user: {
-    emailAddress?: string
-    firstName?: string
-    lastName?: string
-}) {
-    return user.emailAddress
-        ? `"${user.firstName || ''} ${user.lastName || ''}" <${user.emailAddress}>`
-        : ''
 }
 
 /**

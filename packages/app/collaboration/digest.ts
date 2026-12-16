@@ -1,5 +1,5 @@
 import { getUsersDb } from '../auth/db'
-import { formatUserForEmail } from '../email-notifications/service'
+import { formatUserForEmail } from '../email-notifications/format'
 import type { EmailMessage } from '../email-notifications/types'
 import log from '../lib/log'
 import { publishMessageToQueueChannel } from '../lib/nats'
