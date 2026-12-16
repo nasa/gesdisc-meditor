@@ -123,7 +123,11 @@ const SearchResult = ({
                 )}
             </div>
 
-            <div>{format(new Date(document.modifiedOn), 'M/d/yy, h:mm aaa')}</div>
+            <div>
+                <time dateTime={document.modifiedOn} suppressHydrationWarning>
+                    {format(new Date(document.modifiedOn), 'M/d/yy, h:mm aaa')}
+                </time>
+            </div>
 
             <div>{document.modifiedBy}</div>
 
