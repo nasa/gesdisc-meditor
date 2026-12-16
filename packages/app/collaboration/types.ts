@@ -162,3 +162,9 @@ export type HandleDocumentStateChangedInput = DocumentKey & {
     previousStateChange: PreviousStateChangeSnapshot | null
     hub?: CollaborationPublisher
 }
+
+export type PendingDigestGroup = {
+    recipientUid: string
+    modelName: string
+    conflicts: DocumentConflict[]
+}
