@@ -2,11 +2,16 @@ import Pagination from '../pagination'
 import SearchResult from './search-result'
 import SearchStatusBar from './search-status-bar'
 import styles from './search-list.module.css'
+import { POSSIBLE_COLLISION_FILTER } from '../../collaboration/http'
 import { findUnsavedDocumentsByModel } from '../../lib/unsaved-changes'
 import { IoMdArrowDropdown } from 'react-icons/io'
 import { useEffect, useState } from 'react'
 import type { DocumentsSearchOptions, ModelWithWorkflow } from '../../models/types'
 import type { Document } from '../../documents/types'
+import type {
+    CollaboratorPresence,
+    DocumentConflict,
+} from '../../collaboration/types'
 
 interface SearchListProps {
     documents: Document[]
@@ -16,6 +21,10 @@ interface SearchListProps {
     onRefreshList: Function
     onSortChange: Function
     onFilterChange: Function
+    presenceByTitle?: Record<string, CollaboratorPresence[]>
+    conflictsByTitle?: Record<string, DocumentConflict[]>
+    currentUid?: string
+    canFilterCollisions?: boolean
 }
 
 /**
@@ -29,6 +38,10 @@ const SearchList = ({
     searchOptions,
     onSortChange,
     onFilterChange,
+    presenceByTitle = {},
+    conflictsByTitle = {},
+    currentUid = '',
+    canFilterCollisions = false,
 }: SearchListProps) => {
     const [currentPage, setCurrentPage] = useState(0)
     const [localDocuments, setLocalDocuments] = useState([])
@@ -42,8 +55,13 @@ const SearchList = ({
         refreshLocalDocuments()
     }, [])
 
-    // combine local storage documents (unsaved) with database documents
-    let listDocuments = [].concat(localDocuments, documents)
+    // Combine local storage documents (unsaved) with database documents,
+    // excluding unsaved local drafts when filtering for server collisions.
+    const isCollisionFilter = searchOptions.filter === POSSIBLE_COLLISION_FILTER
+    const listDocuments = isCollisionFilter
+        ? documents
+        : [].concat(localDocuments, documents)
+    const collisionDocumentCount = Object.keys(conflictsByTitle).length
 
     function refreshLocalDocuments() {
         setLocalDocuments(findUnsavedDocumentsByModel(model.name))
@@ -111,19 +129,23 @@ const SearchList = ({
                 onAddNew={onAddNew}
                 searchOptions={searchOptions}
                 onFilterChange={onFilterChange}
+                canFilterCollisions={canFilterCollisions}
+                collisionDocumentCount={collisionDocumentCount}
             />
-            <div className={styles.select}>
-                <input
-                    type="checkbox"
-                    id="select-all-checkbox"
-                    checked={
-                        listDocuments.length > 0 &&
-                        listDocuments.length === selectedDocuments.length
-                    }
-                    onChange={toggleAllSelection}
-                />
-                <label htmlFor="select-all-checkbox">Select All</label>
-            </div>
+            {listDocuments.length > 0 && (
+                <div className={styles.select}>
+                    <input
+                        type="checkbox"
+                        id="select-all-checkbox"
+                        checked={
+                            listDocuments.length > 0 &&
+                            listDocuments.length === selectedDocuments.length
+                        }
+                        onChange={toggleAllSelection}
+                    />
+                    <label htmlFor="select-all-checkbox">Select All</label>
+                </div>
+            )}
 
             {listDocuments.length > 0 && (
                 <div className={styles.grid}>
@@ -163,6 +185,13 @@ const SearchList = ({
                                         toggleDocumentSelection={
                                             toggleDocumentSelection
                                         }
+                                        collaborators={
+                                            presenceByTitle[document.title] ?? []
+                                        }
+                                        conflicts={
+                                            conflictsByTitle[document.title] ?? []
+                                        }
+                                        currentUid={currentUid}
                                     />
                                 )
                             }

@@ -1,4 +1,5 @@
 import {
+    fetchModelCollaborationSummary,
     getCollaborationPresenceUrl,
     getCollaborationStreamUrl,
     getModelCollaborationUrl,
@@ -123,6 +124,36 @@ describe('collaboration/http', () => {
                 body: JSON.stringify({ isEditing: false }),
                 signal: controller.signal,
             }
+        )
+    })
+
+    test('fetchModelCollaborationSummary returns presence and conflicts for a model', async () => {
+        const mockSummary = {
+            presence: [
+                {
+                    uid: 'alice',
+                    name: 'Alice Author',
+                    modelName: 'News',
+                    documentTitle: 'Doc A',
+                    canEdit: true,
+                    isEditing: true,
+                    updatedAt: '2026-12-16T12:00:00.000Z',
+                },
+            ],
+            conflicts: [],
+        }
+
+        globalThis.fetch = jest.fn().mockResolvedValue({
+            ok: true,
+            json: async () => mockSummary,
+        }) as any
+
+        const [error, summary] = await fetchModelCollaborationSummary('News')
+
+        expect(error).toBeNull()
+        expect(summary).toEqual(mockSummary)
+        expect(globalThis.fetch).toHaveBeenCalledWith(
+            '/meditor/api/collaboration/models/News'
         )
     })
 })

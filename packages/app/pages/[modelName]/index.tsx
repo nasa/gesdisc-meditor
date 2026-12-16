@@ -1,10 +1,24 @@
 import PageTitle from '../../components/page-title'
 import SearchBar from '../../components/search/search-bar'
 import SearchList from '../../components/search/search-list'
+import { getServerSession } from '../../auth/user'
+import { canAcknowledgeModelConflicts } from '../../auth/utilities'
+import {
+    fetchModelCollaborationSummary,
+    POSSIBLE_COLLISION_FILTER,
+} from '../../collaboration/http'
+import {
+    getModelPresence,
+    getUnresolvedModelConflicts,
+} from '../../collaboration/service'
+import type {
+    CollaboratorPresence,
+    DocumentConflict,
+} from '../../collaboration/types'
 import { getDocumentsForModel } from '../../documents/service'
 import { getModels, getModelWithWorkflow } from '../../models/service'
 import { NotFound } from 'http-errors'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
 import type { NextPageContext } from 'next'
 import type { ParsedUrlQuery } from 'querystring'
@@ -34,20 +48,105 @@ function getParamsFromSearchOptions(
     return new URLSearchParams({ ...usedSearchOptions })
 }
 
+const COLLABORATION_REFRESH_MS = 30_000
+
 interface ModelPageProps {
     model: ModelWithWorkflow
     allModels: Model[]
     documents: Document[]
+    initialPresence: CollaboratorPresence[]
+    initialConflicts: DocumentConflict[]
+    currentUid: string
+    canAcknowledgeConflicts: boolean
+}
+
+function groupByDocumentTitle<T extends { documentTitle: string }>(
+    items: T[]
+): Record<string, T[]> {
+    const grouped: Record<string, T[]> = {}
+
+    for (const item of items) {
+        if (!grouped[item.documentTitle]) {
+            grouped[item.documentTitle] = []
+        }
+        grouped[item.documentTitle].push(item)
+    }
+
+    return grouped
 }
 
 /**
  * renders the model page with the model's documents in a searchable/filterable list
  */
-const ModelPage = ({ model, allModels, documents }: ModelPageProps) => {
+const ModelPage = ({
+    model,
+    allModels,
+    documents,
+    initialPresence = [],
+    initialConflicts = [],
+    currentUid = '',
+    canAcknowledgeConflicts = false,
+}: ModelPageProps) => {
     const router = useRouter()
     const modelName = router.query.modelName as string
     const [searchOptions, setSearchOptions] = useState<DocumentsSearchOptions>(
         getSearchOptionsFromParams(router.query)
+    )
+    const [presence, setPresence] = useState<CollaboratorPresence[]>(initialPresence)
+    const [conflicts, setConflicts] = useState<DocumentConflict[]>(initialConflicts)
+
+    useEffect(() => {
+        setPresence(initialPresence)
+        setConflicts(initialConflicts)
+    }, [modelName, initialPresence, initialConflicts])
+
+    const refreshCollaborationSummary = useCallback(() => {
+        if (!currentUid || !model?.name) {
+            return
+        }
+
+        void fetchModelCollaborationSummary(model.name).then(([error, summary]) => {
+            if (!error && summary) {
+                setPresence(summary.presence)
+                setConflicts(summary.conflicts)
+            }
+        })
+    }, [currentUid, model?.name])
+
+    // Keep list-view avatars and collision badges fresh when returning to the tab
+    // or while keeping the model list open, without opening an SSE stream per model.
+    useEffect(() => {
+        if (!currentUid || !model?.name || typeof window === 'undefined') {
+            return
+        }
+
+        const handleFocus = () => refreshCollaborationSummary()
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === 'visible') {
+                refreshCollaborationSummary()
+            }
+        }
+
+        window.addEventListener('focus', handleFocus)
+        document.addEventListener('visibilitychange', handleVisibilityChange)
+
+        const intervalId = window.setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                refreshCollaborationSummary()
+            }
+        }, COLLABORATION_REFRESH_MS)
+
+        return () => {
+            window.removeEventListener('focus', handleFocus)
+            document.removeEventListener('visibilitychange', handleVisibilityChange)
+            window.clearInterval(intervalId)
+        }
+    }, [currentUid, model?.name, refreshCollaborationSummary])
+
+    const presenceByTitle = useMemo(() => groupByDocumentTitle(presence), [presence])
+    const conflictsByTitle = useMemo(
+        () => groupByDocumentTitle(conflicts),
+        [conflicts]
     )
 
     const isFirstRun = useRef(true)
@@ -139,6 +238,10 @@ const ModelPage = ({ model, allModels, documents }: ModelPageProps) => {
                         searchOptions={searchOptions}
                         onSortChange={handleSortChange}
                         onFilterChange={handleFilterChange}
+                        presenceByTitle={presenceByTitle}
+                        conflictsByTitle={conflictsByTitle}
+                        currentUid={currentUid}
+                        canFilterCollisions={canAcknowledgeConflicts}
                     />
                 )}
             </div>
@@ -159,17 +262,58 @@ export async function getServerSideProps(ctx: NextPageContext) {
     }
 
     const searchOptions = getSearchOptionsFromParams(ctx.query)
+    const session = await getServerSession(ctx.req, ctx.res)
+    const currentUid = session?.user?.uid ?? ''
+    const canAcknowledgeConflicts = canAcknowledgeModelConflicts(session?.user, model)
+
+    // Only expose active collaborator presence and unresolved conflicts to signed-in users.
+    const [[presenceError, initialPresence], [conflictsError, initialConflicts]] =
+        currentUid
+            ? await Promise.all([
+                  getModelPresence({ modelName: model.name }),
+                  getUnresolvedModelConflicts({ modelName: model.name }),
+              ])
+            : [
+                  [null, []],
+                  [null, []],
+              ]
+
+    const safeInitialConflicts =
+        !conflictsError && initialConflicts ? initialConflicts : []
+    const isCollisionFilter = searchOptions.filter === POSSIBLE_COLLISION_FILTER
+
+    // `collaboration:possible-collision` is a pseudo-state resolved against
+    // `collaboration-conflicts`, not an `x-meditor.state` field in MongoDB.
+    const dbSearchOptions = isCollisionFilter
+        ? { ...searchOptions, filter: '' }
+        : searchOptions
 
     // fetch documents, applying search, filter, or sort
-    const [documentsError, documents] = await getDocumentsForModel(
+    const [documentsError, fetchedDocuments] = await getDocumentsForModel(
         modelName,
-        searchOptions
+        dbSearchOptions
     )
+
+    let filteredDocuments = fetchedDocuments
+    if (!documentsError && fetchedDocuments && isCollisionFilter) {
+        if (canAcknowledgeConflicts) {
+            const conflictingTitles = new Set(
+                safeInitialConflicts.map(conflict => conflict.documentTitle)
+            )
+            filteredDocuments = fetchedDocuments.filter(doc =>
+                conflictingTitles.has(doc.title)
+            )
+        }
+    }
 
     const props = {
         allModels,
         model,
-        documents: !!documentsError ? null : documents,
+        documents: !!documentsError ? null : filteredDocuments,
+        initialPresence: !presenceError && initialPresence ? initialPresence : [],
+        initialConflicts: safeInitialConflicts,
+        currentUid,
+        canAcknowledgeConflicts,
     }
 
     return { props }

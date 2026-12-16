@@ -95,6 +95,34 @@ export async function resolveConflictById(
     }
 }
 
+export const POSSIBLE_COLLISION_FILTER = 'collaboration:possible-collision'
+
+export type ModelCollaborationSummary = {
+    presence: CollaboratorPresence[]
+    conflicts: DocumentConflict[]
+}
+
+/**
+ * Fetches active presence sessions and unresolved conflicts across all documents
+ * in a model in one round-trip (powers the model document list view).
+ */
+export async function fetchModelCollaborationSummary(
+    modelName: string
+): Promise<ErrorData<ModelCollaborationSummary>> {
+    try {
+        const response = await fetch(getModelCollaborationUrl(modelName))
+
+        if (!response.ok) {
+            throw await getApiError(response)
+        }
+
+        const summary: ModelCollaborationSummary = await response.json()
+        return [null, summary]
+    } catch (error) {
+        return [error, null]
+    }
+}
+
 /**
  * Fetches the latest revision timeline for a document without reloading the
  * page or overwriting unsaved form state.

@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import OverlayTrigger from 'react-bootstrap/OverlayTrigger'
 import Tooltip from 'react-bootstrap/Tooltip'
 import type { CollaboratorPresence } from '../../collaboration/types'
@@ -8,6 +9,8 @@ const MAX_VISIBLE_AVATARS = 4
 type CollaboratorAvatarsProps = {
     collaborators: CollaboratorPresence[]
     currentUid: string
+    size?: 'sm' | 'md'
+    tooltipPlacement?: 'top' | 'bottom'
 }
 
 function getInitials(name: string, uid: string): string {
@@ -28,7 +31,10 @@ function isActivelyEditing(collaborator: CollaboratorPresence): boolean {
 const CollaboratorAvatars = ({
     collaborators,
     currentUid,
+    size = 'md',
+    tooltipPlacement = 'top',
 }: CollaboratorAvatarsProps) => {
+    const idPrefix = useId()
     const otherCollaborators = collaborators
         .filter(collaborator => collaborator.uid !== currentUid)
         .sort((a, b) => Number(isActivelyEditing(b)) - Number(isActivelyEditing(a)))
@@ -53,6 +59,8 @@ const CollaboratorAvatars = ({
         })
         .join(', ')
 
+    const sizeClass = size === 'sm' ? styles.compact : ''
+
     return (
         <div className={styles.cluster}>
             {/* role="list" restores Safari VoiceOver list semantics stripped by list-style: none */}
@@ -70,10 +78,10 @@ const CollaboratorAvatars = ({
                     return (
                         <li key={collaborator.uid} className={styles.avatarItem}>
                             <OverlayTrigger
-                                placement="top"
+                                placement={tooltipPlacement}
                                 overlay={
                                     <Tooltip
-                                        id={`collaborator-tooltip-${collaborator.uid}`}
+                                        id={`${idPrefix}-collaborator-${collaborator.uid}`}
                                     >
                                         {label}
                                     </Tooltip>
@@ -82,7 +90,7 @@ const CollaboratorAvatars = ({
                                 <button
                                     type="button"
                                     aria-label={label}
-                                    className={`${styles.avatarButton} ${
+                                    className={`${styles.avatarButton} ${sizeClass} ${
                                         editing ? styles.editing : styles.viewing
                                     }`}
                                 >
@@ -107,9 +115,9 @@ const CollaboratorAvatars = ({
                 {overflowCollaborators.length > 0 && (
                     <li className={styles.avatarItem}>
                         <OverlayTrigger
-                            placement="top"
+                            placement={tooltipPlacement}
                             overlay={
-                                <Tooltip id="collaborator-overflow-tooltip">
+                                <Tooltip id={`${idPrefix}-collaborator-overflow`}>
                                     {overflowSummary}
                                 </Tooltip>
                             }
@@ -117,7 +125,7 @@ const CollaboratorAvatars = ({
                             <button
                                 type="button"
                                 aria-label={`${overflowCollaborators.length} more collaborators: ${overflowSummary}`}
-                                className={`${styles.avatarButton} ${styles.overflow}`}
+                                className={`${styles.avatarButton} ${sizeClass} ${styles.overflow}`}
                             >
                                 <span aria-hidden="true">{overflowBadgeText}</span>
                             </button>
