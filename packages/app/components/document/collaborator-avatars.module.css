@@ -1,0 +1,71 @@
+.cluster {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.avatarList {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.avatarItem {
+    display: inline-flex;
+}
+
+/* Higher specificity than `.subheader button` in document-header.module.css */
+.cluster .avatarButton {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    margin: 0;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    cursor: default;
+}
+
+.cluster .avatarButton:focus-visible {
+    outline: 2px solid #0d6efd;
+    outline-offset: 2px;
+}
+
+.cluster .editing {
+    background: #fff3cd;
+    color: #7a4f01;
+    border: 2px solid #e67e22;
+}
+
+.cluster .viewing {
+    background: #eceff1;
+    color: #37474f;
+    border: 2px solid #90a4ae;
+}
+
+.cluster .overflow {
+    background: #e0e0e0;
+    color: #263238;
+    border: 2px solid #78909c;
+}
+
+.editingDot {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #e67e22;
+    border: 2px solid #fff;
+}

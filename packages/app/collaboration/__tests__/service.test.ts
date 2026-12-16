@@ -154,6 +154,14 @@ describe('Collaboration Service', () => {
         expect(unauthError).toBeTruthy()
         expect((unauthError as any).status).toBe(401)
 
+        // Read-only / revoked users (no write or workflow roles on the model) receive 403
+        const [forbiddenError] = await resolveDocumentConflict({
+            conflictId: conflict._id,
+            user: viewerUser,
+        })
+        expect(forbiddenError).toBeTruthy()
+        expect((forbiddenError as any).status).toBe(403)
+
         const [beforeError, beforeResolve] = await getUnresolvedDocumentConflicts({
             modelName: 'Alerts',
             documentTitle: 'Test Alert',

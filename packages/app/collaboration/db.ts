@@ -193,6 +193,18 @@ class ConflictsDb {
         return makeSafeObjectIDs(unresolvedConflicts)
     }
 
+    async getConflictById(conflictId: string): Promise<DocumentConflict | null> {
+        if (!ObjectId.isValid(conflictId)) {
+            return null
+        }
+
+        const record = await this.#collection().findOne({
+            _id: new ObjectId(conflictId),
+        })
+
+        return record ? makeSafeObjectIDs(record) : null
+    }
+
     /**
      * Marks a conflict as reviewed so it no longer surfaces in editor banners or list badges,
      * returning the resolved record (or `null` if the ID is invalid or does not exist).

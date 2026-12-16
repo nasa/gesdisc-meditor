@@ -23,8 +23,12 @@ const FormActions = ({
     onUpdateState = (target: string) => {},
     onDelete = null,
     CustomActions = null,
+    TrailingContent = null,
+    saveLabel = 'Save',
+    saveVariant = 'secondary',
     allowValidationErrors = false,
     largeModel = false,
+    onDirtyChange = (_isDirty: boolean) => {},
 }) => {
     const canSave = privileges.includes('edit') || privileges.includes('create')
     const router = useRouter()
@@ -48,6 +52,10 @@ const FormActions = ({
 
         setIsDirty(!isEqual(initialFormData, data))
     }, [formData])
+
+    useEffect(() => {
+        onDirtyChange(isDirty)
+    }, [isDirty, onDirtyChange])
 
     // subscribe to route change so we can
     useEffect(() => {
@@ -175,7 +183,7 @@ const FormActions = ({
     /**
      * if there are no actions on the bar, just hide the bar!
      */
-    if (!onDelete && !canSave && !showActions && !CustomActions) {
+    if (!onDelete && !canSave && !showActions && !CustomActions && !TrailingContent) {
         return <></>
     }
 
@@ -183,7 +191,7 @@ const FormActions = ({
 
     return (
         <div className={`container-fluid ${styles.container}`}>
-            <div>
+            <div className={styles.startActions}>
                 {onDelete && (
                     <Button variant="outline-danger" onClick={confirmAndHandleDelete}>
                         Delete
@@ -203,20 +211,20 @@ const FormActions = ({
                 {canSave && (
                     <Button
                         className={styles.button}
-                        variant="secondary"
+                        variant={saveVariant}
                         onClick={async () => {
                             setIsSaving(true)
 
                             await handleSave(largeModel)
                         }}
                     >
-                        Save
+                        {saveLabel}
                         {isSaving && (
                             <Spinner
                                 animation="border"
                                 role="status"
                                 size="sm"
-                                variant="light"
+                                variant={saveVariant === 'warning' ? 'dark' : 'light'}
                                 className="ml-2"
                             >
                                 <span className="sr-only">Saving&hellip;</span>
@@ -241,6 +249,10 @@ const FormActions = ({
 
                 {CustomActions}
             </div>
+
+            {TrailingContent && (
+                <div className={styles.trailingContent}>{TrailingContent}</div>
+            )}
         </div>
     )
 }

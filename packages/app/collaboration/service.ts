@@ -1,6 +1,9 @@
 import assert from 'assert'
 import createError from 'http-errors'
-import { privilegesForModelAndWorkflowNode } from '../auth/utilities'
+import {
+    canAcknowledgeModelConflicts,
+    privilegesForModelAndWorkflowNode,
+} from '../auth/utilities'
 import type { ErrorData } from '../declarations'
 import { getDocumentsDb } from '../documents/db'
 import log from '../lib/log'
@@ -215,7 +218,8 @@ export async function getUnresolvedModelConflicts({
 }
 
 /**
- * Marks a conflict as reviewed by the authenticated user and returns the resolved record.
+ * Marks a conflict as acknowledged by an authorized user with write or workflow
+ * permissions on the conflict's model and returns the updated record.
  */
 export async function resolveDocumentConflict({
     conflictId,
@@ -225,6 +229,28 @@ export async function resolveDocumentConflict({
         assert(user?.uid, new createError.Unauthorized())
 
         const conflictsDb = await getConflictsDb()
+        const existingConflict = await conflictsDb.getConflictById(conflictId)
+
+        assert(
+            existingConflict,
+            new createError.NotFound(`Conflict not found: ${conflictId}`)
+        )
+
+        const [modelError, modelWithWorkflow] = await getModelWithWorkflow(
+            existingConflict.modelName
+        )
+
+        if (modelError) {
+            throw modelError
+        }
+
+        assert(
+            canAcknowledgeModelConflicts(user, modelWithWorkflow),
+            new createError.Forbidden(
+                `User is not authorized to acknowledge conflicts for model ${existingConflict.modelName}`
+            )
+        )
+
         const resolved = await conflictsDb.resolveConflict({
             conflictId,
             resolvedBy: user.uid,
