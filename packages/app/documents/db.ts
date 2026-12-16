@@ -63,6 +63,45 @@ class DocumentsDb {
         return !!document
     }
 
+    /**
+     * Lightweight lookup of the latest non-deleted revision's `modifiedOn` and `modifiedBy`.
+     *
+     * Used by pre-save collision detection instead of `getDocument` to avoid running the full
+     * state/privilege aggregation pipeline or transferring full document payloads.
+     */
+    async getLatestDocumentMetadata({
+        documentTitle,
+        modelName,
+        titleProperty,
+    }: {
+        documentTitle: string
+        modelName: string
+        titleProperty: string
+    }): Promise<{ modifiedOn: string; modifiedBy: string } | null> {
+        const latest = await this.#db.collection(modelName).findOne(
+            {
+                [titleProperty]: documentTitle,
+                'x-meditor.deletedOn': { $exists: false },
+            },
+            {
+                sort: { 'x-meditor.modifiedOn': -1 },
+                projection: {
+                    'x-meditor.modifiedOn': 1,
+                    'x-meditor.modifiedBy': 1,
+                },
+            }
+        )
+
+        if (!latest?.['x-meditor']?.modifiedOn) {
+            return null
+        }
+
+        return {
+            modifiedOn: latest['x-meditor'].modifiedOn,
+            modifiedBy: latest['x-meditor'].modifiedBy,
+        }
+    }
+
     async getDocument(
         documentTitle: string,
         documentVersion: string,

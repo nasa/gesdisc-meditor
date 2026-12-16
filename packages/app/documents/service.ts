@@ -4,6 +4,10 @@ import createError from 'http-errors'
 import { immutableJSONPatch, JSONPatchDocument } from 'immutable-json-patch'
 import { validate } from 'jsonschema'
 import type { UserRole } from '../auth/types'
+import {
+    handleDocumentSaved,
+    handleDocumentStateChanged,
+} from '../collaboration/collisions'
 import type { ErrorData, User } from '../declarations'
 import {
     constructEmailMessageForStateChange,
@@ -41,7 +45,10 @@ export async function createDocument(
     documentToCreate: any,
     modelName: string,
     user: User,
-    initialState: string = DRAFT_STATE // the initial state the document will be created in
+    initialState: string = DRAFT_STATE, // the initial state the document will be created in
+    options?: {
+        skipVersionChecks?: boolean
+    }
 ): Promise<ErrorData<{ insertedDocument: Document; location: string }>> {
     try {
         assert(user, new createError.Unauthorized('User is not authenticated'))
@@ -108,6 +115,22 @@ export async function createDocument(
             )
         )
 
+        // Capture the caller's base `modifiedOn` and the current latest DB metadata *before*
+        // mutating `x-meditor` and inserting, so collision detection compares against the
+        // pre-insert state. Failure here must never block a save.
+        const incomingModifiedOn: string | undefined =
+            document?.['x-meditor']?.modifiedOn
+        const previousVersion = await documentsDb
+            .getLatestDocumentMetadata({
+                documentTitle: document[titleProperty],
+                modelName: modelWithWorkflow.name,
+                titleProperty,
+            })
+            .catch(err => {
+                log.error(err)
+                return null
+            })
+
         //* This logic (and associated TODO) is ported from Meditor.js, saveDocument. Minimal modifications were made.
         const modifiedDate = new Date().toISOString()
 
@@ -154,6 +177,18 @@ export async function createDocument(
             insertedDocument,
             targetState
         )
+
+        // Non-blocking collaboration hook: records write activity, broadcasts live save event,
+        // and persists any detected collision without affecting the 2xx response.
+        await handleDocumentSaved({
+            modelName: modelWithWorkflow.name,
+            documentTitle: document[titleProperty],
+            actorUid: user.uid,
+            documentModifiedOn: modifiedDate,
+            incomingModifiedOn,
+            previousVersion,
+            skipVersionChecks: options?.skipVersionChecks,
+        })
 
         return [
             null,
@@ -421,7 +456,7 @@ export async function bulkPatchDocuments(
 
                 return {
                     title,
-                    status: error?.status ?? 200,
+                    status: error && 'status' in error ? error.status : 200,
                     ...(error && { error: error.message }),
                 }
             })
@@ -464,10 +499,13 @@ export async function patchDocument(
         // apply JSON Patch operations to the document
         const [patchErrors, patchedDocument] = jsonPatch(existingDocument, operations)
 
-        assert(!patchErrors, new createError.BadRequest(patchErrors.message))
+        assert(!patchErrors, new createError.BadRequest(patchErrors?.message))
 
         // all operations successfully made, save to db as a new document
-        return await createDocument(patchedDocument, modelName, user)
+        // Skip stale-base/rapid checks because JSON Patch applies server-side against latest.
+        return await createDocument(patchedDocument, modelName, user, undefined, {
+            skipVersionChecks: true,
+        })
     } catch (error) {
         log.error(error)
 
@@ -491,6 +529,9 @@ export async function changeDocumentState(
         disableEmailNotifications?: boolean
         disableQueuePublication?: boolean
         dangerouslyUpdateDocumentProperties?: Document
+        // Opt-in revision timestamp (`x-meditor.modifiedOn`) the caller intended to transition.
+        // Omitting it skips stale-version checks; a mismatch records a conflict non-blockingly.
+        expectedVersion?: string
     }
 ): Promise<ErrorData<Document>> {
     try {
@@ -584,6 +625,28 @@ export async function changeDocumentState(
             await safelyDeleteDocument(model, document, user)
         }
 
+        const previousState = document['x-meditor'].states?.slice(-1)[0] ?? null
+
+        // Non-blocking collaboration hook: records write activity, broadcasts live state change,
+        // and persists any detected collision without affecting the 2xx response.
+        await handleDocumentStateChanged({
+            modelName: model.name,
+            documentTitle: document[model.titleProperty],
+            actorUid: user.uid,
+            newState,
+            documentModifiedOn: document['x-meditor'].modifiedOn,
+            documentModifiedBy: document['x-meditor'].modifiedBy,
+            stateChangedOn: state.modifiedOn,
+            expectedVersion: options?.expectedVersion,
+            previousStateChange: previousState
+                ? {
+                      source: previousState.source,
+                      modifiedOn: previousState.modifiedOn,
+                      modifiedBy: previousState.modifiedBy,
+                  }
+                : null,
+        })
+
         return [null, updatedDocument]
     } catch (error) {
         log.error(error)
@@ -623,7 +686,7 @@ export async function bulkChangeDocumentState(
 
                 return {
                     title,
-                    status: error?.status ?? 200,
+                    status: error && 'status' in error ? error.status : 200,
                     ...(error && { error: error.message }),
                 }
             })
