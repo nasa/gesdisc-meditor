@@ -229,11 +229,13 @@ const DocumentHistory = ({
                     const hasConflict = cardConflicts.length > 0
                     const badgeSuffix = isNewer
                         ? 'Newer'
+                        : hasLiveStateChange
+                        ? 'Updated'
                         : isLoaded && (hasNewerRevision || isViewingOlderVersion)
                         ? 'Loaded'
                         : ''
                     const badgeVariant =
-                        isNewer || hasLiveStateChange || hasConflict ? 'warning' : ''
+                        isNewer || hasLiveStateChange ? 'warning' : ''
 
                     return (
                         <Card

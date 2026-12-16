@@ -96,6 +96,10 @@ export type CollaborationEvent =
           data: DocumentKey & { actorUid: string; state: string; modifiedOn: string }
       }
     | { type: 'conflict'; data: { conflict: DocumentConflict } }
+    | {
+          type: 'conflictResolved'
+          data: { conflictId: string; resolvedBy: string }
+      }
 
 export type ConnectionRegistrationInput = PresenceKey & { connectionId: string }
 

@@ -26,6 +26,7 @@ export type UseDocumentCollaborationOptions = DocumentKey & {
     isEditing: boolean
     initialConflicts?: DocumentConflict[]
     onRemoteUpdate?: (update: LiveDocumentUpdate) => void
+    onConflictDetected?: (conflict: DocumentConflict) => void
 }
 
 export type DocumentCollaborationState = {
@@ -55,6 +56,7 @@ export function useDocumentCollaboration({
     isEditing,
     initialConflicts = [],
     onRemoteUpdate,
+    onConflictDetected,
 }: UseDocumentCollaborationOptions): DocumentCollaborationState {
     const [collaborators, setCollaborators] = useState<CollaboratorPresence[]>([])
     const [unresolvedConflicts, setUnresolvedConflicts] =
@@ -65,10 +67,15 @@ export function useDocumentCollaboration({
     const lastSentEditingRef = useRef(false)
     const leaveBeaconControllerRef = useRef<AbortController | null>(null)
     const onRemoteUpdateRef = useRef(onRemoteUpdate)
+    const onConflictDetectedRef = useRef(onConflictDetected)
 
     useEffect(() => {
         onRemoteUpdateRef.current = onRemoteUpdate
     }, [onRemoteUpdate])
+
+    useEffect(() => {
+        onConflictDetectedRef.current = onConflictDetected
+    }, [onConflictDetected])
 
     // Keep SSR-seeded conflicts in sync if the user navigates between documents.
     useEffect(() => {
@@ -156,18 +163,39 @@ export function useDocumentCollaboration({
                 }
                 return [payload.conflict, ...prev]
             })
+            onConflictDetectedRef.current?.(payload.conflict)
+        }
+
+        const handleConflictResolved = (event: MessageEvent) => {
+            const payload = parseEventData<{
+                conflictId: string
+                resolvedBy: string
+            }>(event)
+
+            if (!payload?.conflictId) {
+                return
+            }
+
+            setUnresolvedConflicts(prev =>
+                prev.filter(conflict => conflict._id !== payload.conflictId)
+            )
         }
 
         eventSource.addEventListener('presence', handlePresence)
         eventSource.addEventListener('documentSaved', handleDocumentSaved)
         eventSource.addEventListener('stateChanged', handleStateChanged)
         eventSource.addEventListener('conflict', handleConflict)
+        eventSource.addEventListener('conflictResolved', handleConflictResolved)
 
         return () => {
             eventSource.removeEventListener('presence', handlePresence)
             eventSource.removeEventListener('documentSaved', handleDocumentSaved)
             eventSource.removeEventListener('stateChanged', handleStateChanged)
             eventSource.removeEventListener('conflict', handleConflict)
+            eventSource.removeEventListener(
+                'conflictResolved',
+                handleConflictResolved
+            )
             eventSource.close()
         }
     }, [modelName, documentTitle, currentUid])

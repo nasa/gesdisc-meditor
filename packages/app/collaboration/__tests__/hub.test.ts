@@ -149,5 +149,14 @@ describe('Collaboration SSE Hub', () => {
         const first = getCollaborationHub()
         const second = getCollaborationHub()
         expect(first).toBe(second)
+
+        const resolvedFrame = formatSseEvent({
+            type: 'conflictResolved',
+            data: { conflictId: 'conflict-1', resolvedBy: 'alice' },
+        })
+        expect(resolvedFrame).toBe(
+            'event: conflictResolved\n' +
+                'data: {"conflictId":"conflict-1","resolvedBy":"alice"}\n\n'
+        )
     })
 })

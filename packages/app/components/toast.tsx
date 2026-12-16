@@ -26,10 +26,13 @@ const Toast = () => {
                 boxShadow: 'none',
                 overflow: 'visible',
             }}
-            delay={3000}
+            delay={notification?.type === 'warning' ? 6000 : 3000}
             autohide
         >
-            <BSToast.Body className={`${styles.body} ${styles[notification?.type]}`}>
+            <BSToast.Body
+                role={notification?.type === 'warning' ? 'alert' : 'status'}
+                className={`${styles.body} ${styles[notification?.type]}`}
+            >
                 {notification?.message}
 
                 <button

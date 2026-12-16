@@ -94,22 +94,45 @@ const EditDocumentPage = ({
         'documentEditActivePanel',
         null
     )
-    const { setSuccessNotification, setErrorNotification } = useContext(AppContext)
+    const { setSuccessNotification, setWarningNotification, setErrorNotification } =
+        useContext(AppContext)
 
     useEffect(() => {
         setHistory(documentHistory)
     }, [documentHistory])
 
-    const handleRemoteUpdate = useCallback(() => {
-        // Refresh revision history without touching `formData` so unsaved edits stay intact.
-        void fetchDocumentHistory({ modelName, documentTitle }).then(
-            ([error, freshHistory]) => {
-                if (!error && freshHistory) {
-                    setHistory(freshHistory)
+    const handleRemoteUpdate = useCallback(
+        update => {
+            // Refresh revision history without touching `formData` so unsaved edits stay intact.
+            void fetchDocumentHistory({ modelName, documentTitle }).then(
+                ([error, freshHistory]) => {
+                    if (!error && freshHistory) {
+                        setHistory(freshHistory)
+                    }
                 }
+            )
+
+            if (update?.kind === 'stateChanged') {
+                setWarningNotification(
+                    `${update.actorUid} changed this document's state to ${update.state}.`
+                )
+            } else if (update?.actorUid) {
+                setWarningNotification(
+                    `${update.actorUid} saved a newer version of this document.`
+                )
             }
-        )
-    }, [modelName, documentTitle])
+        },
+        [modelName, documentTitle, setWarningNotification]
+    )
+
+    const handleConflictDetected = useCallback(
+        (conflict: DocumentConflict) => {
+            setWarningNotification(
+                `Possible collision detected: ${conflict.actorUid} updated this document concurrently.`
+            )
+        },
+        [setWarningNotification]
+    )
 
     const canEdit = currentPrivileges.includes('edit')
     const isActivelyEditing = canEdit && isFormDirty
@@ -127,6 +150,7 @@ const EditDocumentPage = ({
         isEditing: isActivelyEditing,
         initialConflicts,
         onRemoteUpdate: handleRemoteUpdate,
+        onConflictDetected: handleConflictDetected,
     })
 
     const hasNewerHistoryVersion = Boolean(
@@ -144,6 +168,37 @@ const EditDocumentPage = ({
     useEffect(() => {
         refreshDataInPlace(router)
     }, [formData.state, refreshDataInPlace])
+
+    // When navigated here from a list-view collision warning icon (`?reviewConflict=<id>`),
+    // open the inline diff for that conflicted revision and surface the History panel so the
+    // curator can review and acknowledge it immediately.
+    useEffect(() => {
+        const reviewConflictId = params.reviewConflict?.toString()
+        if (!reviewConflictId || !history?.length) {
+            return
+        }
+
+        const targetConflict =
+            unresolvedConflicts.find(conflict => conflict._id === reviewConflictId) ??
+            unresolvedConflicts[0]
+        const targetVersion =
+            targetConflict?.documentModifiedOn ?? history[0]?.modifiedOn
+
+        if (!targetVersion) {
+            return
+        }
+
+        if (targetConflict?.previousModifiedOn) {
+            setCurrentVersion(targetVersion)
+            setOldVersion(targetConflict.previousModifiedOn)
+        } else {
+            getOldAndNewVersion(targetVersion)
+        }
+
+        setCompareWithUnsaved(false)
+        setToggleJSON(true)
+        setActivePanel('history')
+    }, [params.reviewConflict])
 
     function reloadDocument() {
         const parser = new URL(window.location.href)

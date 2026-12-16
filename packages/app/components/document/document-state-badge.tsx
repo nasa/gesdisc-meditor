@@ -143,8 +143,16 @@ const DocumentStateBadge = ({
                 onMouseLeave={() => setShowPublicationStatusOverlay(false)}
             >
                 <StateBadge variant={variant}>
-                    {document?.state}
-                    {labelSuffix ? `: ${labelSuffix}` : ''}
+                    <span className={styles.labelSegment}>
+                        {document?.state}
+                        {labelSuffix ? ':' : ''}
+                    </span>
+                    {labelSuffix && (
+                        <>
+                            {' '}
+                            <span className={styles.labelSegment}>{labelSuffix}</span>
+                        </>
+                    )}
 
                     {canShowPublicationStatus && (
                         <Badge

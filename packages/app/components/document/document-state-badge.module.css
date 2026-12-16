@@ -9,3 +9,8 @@
 .spinner {
     margin-left: 5px;
 }
+
+.labelSegment {
+    display: inline-block;
+    white-space: nowrap;
+}

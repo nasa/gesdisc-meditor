@@ -1,5 +1,6 @@
 import assert from 'assert'
 import { getServerSession } from 'auth/user'
+import { getCollaborationHub } from 'collaboration/hub'
 import { resolveDocumentConflict } from 'collaboration/service'
 import createError from 'http-errors'
 import { withApiErrorHandler } from 'lib/with-api-error-handler'
@@ -26,6 +27,18 @@ const handler = async (request: NextApiRequest, response: NextApiResponse) => {
     if (resolveError) {
         throw resolveError
     }
+
+    getCollaborationHub().publish({
+        modelName: resolvedConflict.modelName,
+        documentTitle: resolvedConflict.documentTitle,
+        event: {
+            type: 'conflictResolved',
+            data: {
+                conflictId: resolvedConflict._id,
+                resolvedBy: resolvedConflict.resolvedBy ?? session.user.uid,
+            },
+        },
+    })
 
     return respondAsJson(resolvedConflict, request, response)
 }

@@ -21,6 +21,16 @@
     width: 100%;
 }
 
+.body.warning {
+    background: #fff3cd;
+    border-color: #f0ad4e;
+    color: #5c3a00;
+}
+
+.body.warning .dismissButton {
+    color: #5c3a00;
+}
+
 .body.error {
     background: #d32f2f;
 }
