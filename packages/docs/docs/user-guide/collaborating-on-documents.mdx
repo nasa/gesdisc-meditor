@@ -80,9 +80,9 @@ To avoid sending too many emails during batch updates or rapid edits, mEditor wa
 
 If you receive a concurrent-edit email:
 
-1. Click the document link in the email to open the latest version in mEditor.
-1. Open the "History" panel and click "Show JSON Diff" to compare recent versions.
-1. If changes were overwritten, restore or combine them from History and click "Save".
+1. Click a document link in the email to open the document in mEditor with the version comparison already open for that specific revision.
+1. Review what changed compared to the previous version (you can also pick any earlier version from the "Compare" dropdown).
+1. Close the comparison dialog when you are done—your editor stays safely on the latest version—and restore or combine any needed changes from the "History" panel before clicking "Save".
 
 #### Example Summary Email
 
@@ -144,7 +144,8 @@ Here is an example of the consolidated email a user might receive after a batch 
                     >
                         GPM_3IMERGHH_07
                     </span>{' '}
-                    (jdoe saved while another user had unsaved edits)
+                    (jdoe saved while another user had unsaved edits at 2026-12-17
+                    18:10:12 UTC)
                 </li>
                 <li>
                     <span
@@ -155,7 +156,7 @@ Here is an example of the consolidated email a user might receive after a batch 
                     >
                         M2T1NXSLV_5.12.4
                     </span>{' '}
-                    (jdoe saved right after another update)
+                    (jdoe saved right after another update at 2026-12-17 18:12:45 UTC)
                 </li>
                 <li>
                     <span
@@ -166,7 +167,7 @@ Here is an example of the consolidated email a user might receive after a batch 
                     >
                         AIRS3STD_7.0
                     </span>{' '}
-                    (jdoe saved over an older version)
+                    (jdoe saved over an older version at 2026-12-17 18:14:03 UTC)
                 </li>
             </ul>
             <p>

@@ -4,6 +4,7 @@ import { Dropdown, DropdownButton, Row } from 'react-bootstrap'
 import Button from 'react-bootstrap/Button'
 import Col from 'react-bootstrap/Col'
 import ReactDiffViewer from 'react-diff-viewer-continued'
+import { hasSameDocumentContent } from '../collaboration/content'
 import { adaptDocumentToLegacyDocument } from '../documents/adapters'
 import { fetchDocument } from '../documents/http'
 import type { LegacyDocumentWithMetadata } from '../documents/types'
@@ -141,11 +142,28 @@ const JsonDiffViewer = ({
         ? JSON.stringify(unsavedDocument?.doc ?? {}, cleanDocument, 4)
         : JSON.stringify(currentDocument, cleanDocument, 4)
 
+    const serverState = oldDocument?.state
+    const loadedState = unsavedDocument?.state
+    const hasStateChanged = Boolean(
+        compareWithUnsaved &&
+            serverState &&
+            loadedState &&
+            serverState !== loadedState
+    )
+    const hasContentChanged =
+        compareWithUnsaved &&
+        Boolean(oldDocument?.doc && unsavedDocument?.doc) &&
+        !hasSameDocumentContent(oldDocument.doc, unsavedDocument.doc)
+
     const theirsBadge = (
-        <span className={styles.theirsBadge}>− Theirs — Latest Saved</span>
+        <span className={styles.theirsBadge}>
+            − Theirs — Latest Saved{hasStateChanged ? ` (${serverState})` : ''}
+        </span>
     )
     const yoursBadge = (
-        <span className={styles.yoursBadge}>+ Yours — Current Edits</span>
+        <span className={styles.yoursBadge}>
+            + Yours — Current Edits{hasStateChanged ? ` (${loadedState})` : ''}
+        </span>
     )
 
     // react-diff-viewer-continued only renders `leftTitle` in unified mode (ignoring `rightTitle`),
@@ -214,7 +232,7 @@ const JsonDiffViewer = ({
                             )
                         ) : (
                             <label className={styles.jsonDropDown}>
-                                Select Version:&nbsp;
+                                Compare:&nbsp;
                                 <DropdownButton
                                     variant="outline-dark"
                                     id="jsonDiffSelect"
@@ -246,6 +264,12 @@ const JsonDiffViewer = ({
                                         </Dropdown.Item>
                                     ))}
                                 </DropdownButton>
+                                {currentVersion && (
+                                    <span>
+                                        &nbsp;→&nbsp;
+                                        <strong>{currentVersion}</strong>
+                                    </span>
+                                )}
                             </label>
                         )}
                         <div className={styles.buttonContainer}>
@@ -262,6 +286,20 @@ const JsonDiffViewer = ({
                     </Col>
                 </Row>
             </div>
+            {hasStateChanged && (
+                <div role="status" className={styles.stateChangeNotice}>
+                    <strong>
+                        {hasContentChanged
+                            ? 'Workflow state also changed on the server'
+                            : 'Workflow state changed on the server'}
+                    </strong>{' '}
+                    ({loadedState} → {serverState}).{' '}
+                    {!hasContentChanged &&
+                        'There are no document field differences below—'}
+                    Clicking <strong>Use Yours</strong> will save a new revision and
+                    reset the workflow state.
+                </div>
+            )}
             <ReactDiffViewer
                 oldValue={leftValue}
                 newValue={rightValue}

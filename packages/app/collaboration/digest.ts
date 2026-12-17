@@ -97,6 +97,15 @@ function escapeHtml(value: string): string {
         .replace(/'/g, '&#39;')
 }
 
+function formatUtcTimestamp(iso: string): string {
+    const parsedMs = Date.parse(iso)
+    if (Number.isNaN(parsedMs)) {
+        return iso
+    }
+
+    return `${new Date(parsedMs).toISOString().slice(0, 19).replace('T', ' ')} UTC`
+}
+
 function buildMeditorUrl(
     pathSegments: string[] = [],
     queryParams?: Record<string, string>
@@ -257,7 +266,10 @@ function buildDigestEmail({
         title: conflict.documentTitle,
         actorUid: conflict.actorUid,
         triggerReason: TRIGGER_DESCRIPTIONS[conflict.trigger],
-        url: buildMeditorUrl([conflict.modelName, conflict.documentTitle]),
+        timestamp: formatUtcTimestamp(conflict.documentModifiedOn),
+        url: buildMeditorUrl([conflict.modelName, conflict.documentTitle], {
+            compare: conflict.documentModifiedOn,
+        }),
     }))
 
     const body = [
@@ -265,7 +277,7 @@ function buildDigestEmail({
         '',
         ...items.map(
             item =>
-                `- ${item.title} (${item.actorUid} ${item.triggerReason}): ${item.url}`
+                `- ${item.title} (${item.actorUid} ${item.triggerReason} at ${item.timestamp}): ${item.url}`
         ),
         '',
         closing,
@@ -278,7 +290,7 @@ function buildDigestEmail({
                     item.title
                 )}</a> (${escapeHtml(item.actorUid)} ${escapeHtml(
                     item.triggerReason
-                )})</li>`
+                )} at ${escapeHtml(item.timestamp)})</li>`
         )
         .join('')
 

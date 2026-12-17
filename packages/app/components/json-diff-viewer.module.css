@@ -94,3 +94,14 @@
     border: 1px solid #b7ebc6;
     color: #176f2c;
 }
+
+.stateChangeNotice {
+    margin: 10px 0 0;
+    padding: 8px 12px;
+    border-radius: 4px;
+    border: 1px solid #f0ad4e;
+    background-color: #fff3cd;
+    color: #5c3a00;
+    font-size: 0.875rem;
+    line-height: 1.45;
+}

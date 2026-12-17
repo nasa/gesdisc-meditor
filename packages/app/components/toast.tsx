@@ -5,15 +5,24 @@ import styles from './toast.module.css'
 
 const Toast = () => {
     const [show, setShow] = useState(false)
+    const [isPaused, setIsPaused] = useState(false)
     let { notification, setNotification } = useContext(AppContext)
 
     useEffect(() => {
         setShow(notification?.message ? true : false)
+        setIsPaused(false)
     }, [notification])
 
     function hideNotification() {
+        setIsPaused(false)
         // give the animation a bit to finish, then remove
         setTimeout(() => setNotification(null), 200)
+    }
+
+    function handleBlur(event: React.FocusEvent<HTMLDivElement>) {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            setIsPaused(false)
+        }
     }
 
     return (
@@ -27,7 +36,11 @@ const Toast = () => {
                 overflow: 'visible',
             }}
             delay={notification?.type === 'warning' ? 6000 : 3000}
-            autohide
+            autohide={!isPaused}
+            onMouseEnter={() => setIsPaused(true)}
+            onMouseLeave={() => setIsPaused(false)}
+            onFocus={() => setIsPaused(true)}
+            onBlur={handleBlur}
         >
             <BSToast.Body
                 role={notification?.type === 'warning' ? 'alert' : 'status'}

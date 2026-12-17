@@ -29,7 +29,7 @@ import {
 import { privilegesForModelAndWorkflowNode } from 'auth/utilities'
 import { refreshDataInPlace } from '../../../lib/next'
 import { treeify } from '../../../lib/treeify'
-import { useCallback, useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { useLocalStorage } from '../../../lib/use-localstorage.hook'
 import { useRouter } from 'next/router'
 import type { NextPageContext } from 'next'
@@ -89,6 +89,7 @@ const EditDocumentPage = ({
     // todo: remove this hack when this page is refactored
     const [sourceChangeBlock, setSourceChangeBlock] = useState(false)
     const [isFormDirty, setIsFormDirty] = useState(false)
+    const handledCompareVersionRef = useRef<string | null>(null)
 
     const [activePanel, setActivePanel] = useLocalStorage<DocumentPanels>(
         'documentEditActivePanel',
@@ -104,6 +105,37 @@ const EditDocumentPage = ({
     useEffect(() => {
         setHistory(documentHistory)
     }, [documentHistory])
+
+    // Support deep-links from concurrent-edit digest emails (`?compare=<modifiedOn>`)
+    // by opening the comparison modal on that specific revision while keeping the
+    // editor safely loaded on the latest version.
+    useEffect(() => {
+        if (!router.isReady || !history?.length) {
+            return
+        }
+
+        const rawCompare = router.query.compare
+        const compareVersion = Array.isArray(rawCompare) ? rawCompare[0] : rawCompare
+
+        if (!compareVersion || handledCompareVersionRef.current === compareVersion) {
+            return
+        }
+
+        const hasMatchingVersion = history.some(
+            item => item.modifiedOn === compareVersion
+        )
+
+        handledCompareVersionRef.current = compareVersion
+
+        if (!hasMatchingVersion) {
+            return
+        }
+
+        getOldAndNewVersion(compareVersion)
+        setLatestServerDocument(null)
+        setDiffModalMode('versions')
+        setDiffModalOpen(true)
+    }, [router.isReady, router.query.compare, history])
 
     const handleRemoteUpdate = useCallback(
         (update: LiveDocumentUpdate) => {
