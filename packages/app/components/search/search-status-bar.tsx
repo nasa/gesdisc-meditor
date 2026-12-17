@@ -17,7 +17,7 @@ const SearchStatusBar = ({
     searchOptions,
     onFilterChange,
 }) => {
-    const { data: session } = useSession()
+    const { data: session, status } = useSession()
     const offset = currentPage * itemsPerPage
     const router = useRouter()
     const { modelName } = router.query
@@ -56,75 +56,76 @@ const SearchStatusBar = ({
             )
         }) || []
 
-    const hasActiveFilter = Boolean(searchOptions?.filter)
+    if (!totalDocumentCount) {
+        return (
+            <Alert variant="info">
+                No documents found.
+                {currentPrivileges.includes('create') && currentEdges.length && (
+                    <Button
+                        variant="secondary"
+                        onClick={onAddNew}
+                        style={{ marginLeft: 20 }}
+                    >
+                        <MdAdd />
+                        {currentEdges[0].label}
+                    </Button>
+                )}
+            </Alert>
+        )
+    }
 
     return (
-        <>
-            <div className={styles.container}>
-                <div className={styles.count}>
-                    {totalDocumentCount > 0 ? (
-                        <>
-                            Showing {offset + 1} -{' '}
-                            {offset + itemsPerPage > totalDocumentCount
-                                ? totalDocumentCount
-                                : offset + itemsPerPage}{' '}
-                            of {totalDocumentCount} {modelName} documents
-                        </>
-                    ) : (
-                        <>0 {modelName} documents</>
-                    )}
-                </div>
-
-                <div className={styles.actions}>
-                    {Object.keys(filterFields).map(field => (
-                        <SearchFilter
-                            key={field}
-                            label={field}
-                            field={filterFields[field]}
-                            value={searchOptions?.filters?.[field] || ''}
-                            onChange={(field, value) => onFilterChange(field, value)}
-                        />
-                    ))}
-
-                    <div className={styles.action}>
-                        <label>
-                            Filter by:
-                            <select
-                                className={`form-control ${styles.filterSelect}`}
-                                value={searchOptions.filter}
-                                onChange={e => onFilterChange(e.target.value)}
-                            >
-                                <option value="">Show All States</option>
-
-                                {states.map(state => (
-                                    <option key={state} value={`state:"${state}"`}>
-                                        {state}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                    </div>
-
-                    {currentPrivileges.includes('create') &&
-                        currentEdges.length > 0 && (
-                            <div className={styles.action}>
-                                <Button variant="secondary" onClick={onAddNew}>
-                                    <MdAdd />
-                                    {currentEdges[0].label}
-                                </Button>
-                            </div>
-                        )}
-                </div>
+        <div className={styles.container}>
+            <div className={styles.count}>
+                Showing {offset + 1} -{' '}
+                {offset + itemsPerPage > totalDocumentCount
+                    ? totalDocumentCount
+                    : offset + itemsPerPage}{' '}
+                of {totalDocumentCount} {modelName} documents
             </div>
 
-            {totalDocumentCount === 0 && (
-                <Alert variant="info" className="mt-3">
-                    {hasActiveFilter
-                        ? 'No documents match the current filter.'
-                        : 'No documents found.'}
-                </Alert>
-            )}
-        </>
+            <div className={styles.actions}>
+                {Object.keys(filterFields).map(field => (
+                    <SearchFilter
+                        key={field}
+                        label={field}
+                        field={filterFields[field]}
+                        value={searchOptions?.filters?.[field] || ''}
+                        onChange={(field, value) => onFilterChange(field, value)}
+                    />
+                ))}
+
+                <div className={styles.action}>
+                    <label>
+                        Filter by:
+                        <select
+                            className="form-control"
+                            value={searchOptions.filter}
+                            onChange={e => onFilterChange(e.target.value)}
+                        >
+                            <option value="">Show All States</option>
+
+                            {states.map(state => (
+                                <option key={state} value={`state:"${state}"`}>
+                                    {state}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                </div>
+
+                {currentPrivileges.includes('create') && (
+                    <div className={styles.action}>
+                        {currentEdges.length && (
+                            <Button variant="secondary" onClick={onAddNew}>
+                                <MdAdd />
+                                {currentEdges[0].label}
+                            </Button>
+                        )}
+                    </div>
+                )}
+            </div>
+        </div>
     )
 }
 
