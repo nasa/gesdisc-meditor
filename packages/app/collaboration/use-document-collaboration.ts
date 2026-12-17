@@ -1,12 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ErrorData } from '../declarations'
+import { useEffect, useRef, useState } from 'react'
 import {
     getCollaborationStreamUrl,
     postDocumentPresence,
-    resolveConflictById,
     schedulePresenceLeaveBeacon,
 } from './http'
-import type { CollaboratorPresence, DocumentConflict, DocumentKey } from './types'
+import type { CollaboratorPresence, DocumentKey } from './types'
 
 export type LiveDocumentUpdate =
     | {
@@ -24,17 +22,12 @@ export type LiveDocumentUpdate =
 export type UseDocumentCollaborationOptions = DocumentKey & {
     currentUid: string
     isEditing: boolean
-    initialConflicts?: DocumentConflict[]
     onRemoteUpdate?: (update: LiveDocumentUpdate) => void
-    onConflictDetected?: (conflict: DocumentConflict) => void
 }
 
 export type DocumentCollaborationState = {
     collaborators: CollaboratorPresence[]
-    unresolvedConflicts: DocumentConflict[]
     liveUpdate: LiveDocumentUpdate | null
-    resolveConflict: (conflictId: string) => Promise<ErrorData<DocumentConflict>>
-    dismissLiveUpdate: () => void
 }
 
 function parseEventData<T>(event: MessageEvent): T | null {
@@ -47,43 +40,32 @@ function parseEventData<T>(event: MessageEvent): T | null {
 
 /**
  * Manages a document editor's real-time SSE collaboration stream, state-change-only
- * `isEditing` presence updates, deferred tab-leave beacon, and conflict resolution.
+ * `isEditing` presence updates, and deferred tab-leave beacon.
  */
 export function useDocumentCollaboration({
     modelName,
     documentTitle,
     currentUid,
     isEditing,
-    initialConflicts = [],
     onRemoteUpdate,
-    onConflictDetected,
 }: UseDocumentCollaborationOptions): DocumentCollaborationState {
     const [collaborators, setCollaborators] = useState<CollaboratorPresence[]>([])
-    const [unresolvedConflicts, setUnresolvedConflicts] =
-        useState<DocumentConflict[]>(initialConflicts)
     const [liveUpdate, setLiveUpdate] = useState<LiveDocumentUpdate | null>(null)
 
     const hasSentInitialEditingRef = useRef(false)
     const lastSentEditingRef = useRef(false)
     const leaveBeaconControllerRef = useRef<AbortController | null>(null)
     const onRemoteUpdateRef = useRef(onRemoteUpdate)
-    const onConflictDetectedRef = useRef(onConflictDetected)
 
     useEffect(() => {
         onRemoteUpdateRef.current = onRemoteUpdate
     }, [onRemoteUpdate])
 
     useEffect(() => {
-        onConflictDetectedRef.current = onConflictDetected
-    }, [onConflictDetected])
-
-    // Keep SSR-seeded conflicts in sync if the user navigates between documents.
-    useEffect(() => {
-        setUnresolvedConflicts(initialConflicts)
         setLiveUpdate(null)
-    }, [modelName, documentTitle, initialConflicts])
+    }, [modelName, documentTitle])
 
-    // Open the document's SSE stream for presence snapshots, save/state events, and live conflicts.
+    // Open the document's SSE stream for presence snapshots and remote save/state events.
     useEffect(() => {
         if (
             !modelName ||
@@ -114,9 +96,16 @@ export function useDocumentCollaboration({
             const payload = parseEventData<{
                 actorUid: string
                 modifiedOn: string
+                isNoOp?: boolean
             }>(event)
 
             if (!payload || payload.actorUid === currentUid) {
+                return
+            }
+
+            // Ignore saves whose body content and workflow state are identical to
+            // the prior revision so no-op writes do not show false conflict warnings.
+            if (payload.isNoOp) {
                 return
             }
 
@@ -150,52 +139,14 @@ export function useDocumentCollaboration({
             onRemoteUpdateRef.current?.(update)
         }
 
-        const handleConflict = (event: MessageEvent) => {
-            const payload = parseEventData<{ conflict: DocumentConflict }>(event)
-
-            if (!payload?.conflict) {
-                return
-            }
-
-            setUnresolvedConflicts(prev => {
-                if (prev.some(item => item._id === payload.conflict._id)) {
-                    return prev
-                }
-                return [payload.conflict, ...prev]
-            })
-            onConflictDetectedRef.current?.(payload.conflict)
-        }
-
-        const handleConflictResolved = (event: MessageEvent) => {
-            const payload = parseEventData<{
-                conflictId: string
-                resolvedBy: string
-            }>(event)
-
-            if (!payload?.conflictId) {
-                return
-            }
-
-            setUnresolvedConflicts(prev =>
-                prev.filter(conflict => conflict._id !== payload.conflictId)
-            )
-        }
-
         eventSource.addEventListener('presence', handlePresence)
         eventSource.addEventListener('documentSaved', handleDocumentSaved)
         eventSource.addEventListener('stateChanged', handleStateChanged)
-        eventSource.addEventListener('conflict', handleConflict)
-        eventSource.addEventListener('conflictResolved', handleConflictResolved)
 
         return () => {
             eventSource.removeEventListener('presence', handlePresence)
             eventSource.removeEventListener('documentSaved', handleDocumentSaved)
             eventSource.removeEventListener('stateChanged', handleStateChanged)
-            eventSource.removeEventListener('conflict', handleConflict)
-            eventSource.removeEventListener(
-                'conflictResolved',
-                handleConflictResolved
-            )
             eventSource.close()
         }
     }, [modelName, documentTitle, currentUid])
@@ -252,30 +203,8 @@ export function useDocumentCollaboration({
         }
     }, [])
 
-    const resolveConflict = useCallback(
-        async (conflictId: string): Promise<ErrorData<DocumentConflict>> => {
-            const [error, resolved] = await resolveConflictById(conflictId)
-
-            if (!error && resolved) {
-                setUnresolvedConflicts(prev =>
-                    prev.filter(conflict => conflict._id !== conflictId)
-                )
-            }
-
-            return [error, resolved]
-        },
-        []
-    )
-
-    const dismissLiveUpdate = useCallback(() => {
-        setLiveUpdate(null)
-    }, [])
-
     return {
         collaborators,
-        unresolvedConflicts,
         liveUpdate,
-        resolveConflict,
-        dismissLiveUpdate,
     }
 }

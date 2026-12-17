@@ -1,5 +1,4 @@
 import cloneDeep from 'lodash.clonedeep'
-import { CollaborationConflictActions } from '../../../components/document/collaboration-conflict-actions'
 import CollaboratorAvatars from '../../../components/document/collaborator-avatars'
 import DocumentComments from '../../../components/document/document-comments'
 import DocumentForm from '../../../components/document/form'
@@ -8,7 +7,9 @@ import DocumentHistory from '../../../components/document/document-history'
 import DocumentPanel from '../../../components/document/document-panel'
 import DocumentWorkflow from '../../../components/document/document-workflow'
 import FormActions from '../../../components/document/form-actions'
-import JsonDiffViewer from '../../../components/json-diff-viewer'
+import JsonDiffModal, {
+    type JsonDiffModalMode,
+} from '../../../components/json-diff-modal'
 import PageTitle from '../../../components/page-title'
 import SourceDialog from '../../../components/document/source-dialog'
 import styles from './document-edit.module.css'
@@ -19,17 +20,16 @@ import { getCommentsForDocument } from '../../../comments/service'
 import { getDocument, getDocumentHistory } from '../../../documents/service'
 import { getModelWithWorkflow } from '../../../models/service'
 import { getServerSession } from '../../../auth/user'
+import { hasSameDocumentContent } from '../../../collaboration/content'
 import { fetchDocumentHistory } from '../../../collaboration/http'
-import { getUnresolvedDocumentConflicts } from '../../../collaboration/service'
-import type { DocumentConflict } from '../../../collaboration/types'
-import { useDocumentCollaboration } from '../../../collaboration/use-document-collaboration'
 import {
-    canAcknowledgeModelConflicts,
-    privilegesForModelAndWorkflowNode,
-} from 'auth/utilities'
+    type LiveDocumentUpdate,
+    useDocumentCollaboration,
+} from '../../../collaboration/use-document-collaboration'
+import { privilegesForModelAndWorkflowNode } from 'auth/utilities'
 import { refreshDataInPlace } from '../../../lib/next'
 import { treeify } from '../../../lib/treeify'
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
 import { useLocalStorage } from '../../../lib/use-localstorage.hook'
 import { useRouter } from 'next/router'
 import type { NextPageContext } from 'next'
@@ -39,6 +39,7 @@ import {
     fetchDocument,
 } from '../../../documents/http'
 import type {
+    Document,
     DocumentHistory as History,
     LegacyDocumentWithMetadata,
 } from '../../../documents/types'
@@ -55,8 +56,6 @@ type PropsType = {
     version: string
     currentPrivileges: any[]
     currentUid: string
-    initialConflicts: DocumentConflict[]
-    canAcknowledgeConflicts: boolean
 }
 
 const EditDocumentPage = ({
@@ -68,8 +67,6 @@ const EditDocumentPage = ({
     pageDocument,
     currentPrivileges,
     currentUid = '',
-    initialConflicts = [],
-    canAcknowledgeConflicts = false,
 }: PropsType) => {
     const router = useRouter()
     const params = router.query
@@ -77,18 +74,21 @@ const EditDocumentPage = ({
     const modelName = params.modelName as string
     const largeModel = model?.largeModel || false
 
-    const [currentVersion, setCurrentVersion] = useState(null)
+    const [currentVersion, setCurrentVersion] = useState<string | null>(null)
     const [form, setForm] = useState(null)
     const [formData, setFormData] = useState(pageDocument)
+    const [loadedDoc, setLoadedDoc] = useState<any>(() => pageDocument?.doc ?? null)
     const [history, setHistory] = useState<History[]>(documentHistory)
-    const [oldVersion, setOldVersion] = useState(null)
-    const [toggleJSON, setToggleJSON] = useState(false)
+    const [oldVersion, setOldVersion] = useState<string | null>(null)
+    const [diffModalOpen, setDiffModalOpen] = useState(false)
+    const [diffModalMode, setDiffModalMode] = useState<JsonDiffModalMode>('versions')
+    const [pendingSaveDocument, setPendingSaveDocument] = useState<any>(null)
+    const [latestServerDocument, setLatestServerDocument] = useState<Document | null>(
+        null
+    )
     // todo: remove this hack when this page is refactored
     const [sourceChangeBlock, setSourceChangeBlock] = useState(false)
     const [isFormDirty, setIsFormDirty] = useState(false)
-    const [compareWithUnsaved, setCompareWithUnsaved] = useState(false)
-    const jsonDiffContainerRef = useRef<HTMLDivElement | null>(null)
-    const previousScrollYRef = useRef<number | null>(null)
 
     const [activePanel, setActivePanel] = useLocalStorage<DocumentPanels>(
         'documentEditActivePanel',
@@ -97,13 +97,16 @@ const EditDocumentPage = ({
     const { setSuccessNotification, setWarningNotification, setErrorNotification } =
         useContext(AppContext)
 
+    const canEdit = currentPrivileges.includes('edit')
+    const isActivelyEditing = canEdit && isFormDirty
+
     useEffect(() => {
         setHistory(documentHistory)
     }, [documentHistory])
 
     const handleRemoteUpdate = useCallback(
-        update => {
-            // Refresh revision history without touching `formData` so unsaved edits stay intact.
+        (update: LiveDocumentUpdate) => {
+            // Keep revision history current in the background without touching `formData`.
             void fetchDocumentHistory({ modelName, documentTitle }).then(
                 ([error, freshHistory]) => {
                     if (!error && freshHistory) {
@@ -112,55 +115,35 @@ const EditDocumentPage = ({
                 }
             )
 
-            if (update?.kind === 'stateChanged') {
+            // Only notify users who can edit this document; read-only viewers do not need conflict warnings.
+            if (!canEdit) {
+                return
+            }
+
+            const resolutionHint =
+                'Compare and choose which version to keep when you save, or refresh to load the latest (discards unsaved edits).'
+
+            if (update.kind === 'stateChanged') {
                 setWarningNotification(
-                    `${update.actorUid} changed this document's state to ${update.state}.`
+                    `${update.actorUid} changed this document's state to ${update.state}. ${resolutionHint}`
                 )
-            } else if (update?.actorUid) {
+            } else {
                 setWarningNotification(
-                    `${update.actorUid} saved a newer version of this document.`
+                    `${update.actorUid} saved a newer version of this document. ${resolutionHint}`
                 )
             }
         },
-        [modelName, documentTitle, setWarningNotification]
+        [canEdit, modelName, documentTitle, setWarningNotification]
     )
 
-    const handleConflictDetected = useCallback(
-        (conflict: DocumentConflict) => {
-            setWarningNotification(
-                `Possible collision detected: ${conflict.actorUid} updated this document concurrently.`
-            )
-        },
-        [setWarningNotification]
-    )
-
-    const canEdit = currentPrivileges.includes('edit')
-    const isActivelyEditing = canEdit && isFormDirty
-
-    const {
-        collaborators,
-        unresolvedConflicts,
-        liveUpdate,
-        resolveConflict,
-        dismissLiveUpdate,
-    } = useDocumentCollaboration({
+    const { collaborators, liveUpdate } = useDocumentCollaboration({
         modelName,
         documentTitle,
         currentUid,
         isEditing: isActivelyEditing,
-        initialConflicts,
         onRemoteUpdate: handleRemoteUpdate,
-        onConflictDetected: handleConflictDetected,
     })
 
-    const hasNewerHistoryVersion = Boolean(
-        history?.length &&
-            formData?.modifiedOn &&
-            history[0].modifiedOn > formData.modifiedOn
-    )
-    const hasConflictOrUpdate = Boolean(
-        liveUpdate || hasNewerHistoryVersion || unresolvedConflicts.length > 0
-    )
     const hasOtherCollaborators = collaborators.some(
         collaborator => collaborator.uid !== currentUid
     )
@@ -168,37 +151,6 @@ const EditDocumentPage = ({
     useEffect(() => {
         refreshDataInPlace(router)
     }, [formData.state, refreshDataInPlace])
-
-    // When navigated here from a list-view collision warning icon (`?reviewConflict=<id>`),
-    // open the inline diff for that conflicted revision and surface the History panel so the
-    // curator can review and acknowledge it immediately.
-    useEffect(() => {
-        const reviewConflictId = params.reviewConflict?.toString()
-        if (!reviewConflictId || !history?.length) {
-            return
-        }
-
-        const targetConflict =
-            unresolvedConflicts.find(conflict => conflict._id === reviewConflictId) ??
-            unresolvedConflicts[0]
-        const targetVersion =
-            targetConflict?.documentModifiedOn ?? history[0]?.modifiedOn
-
-        if (!targetVersion) {
-            return
-        }
-
-        if (targetConflict?.previousModifiedOn) {
-            setCurrentVersion(targetVersion)
-            setOldVersion(targetConflict.previousModifiedOn)
-        } else {
-            getOldAndNewVersion(targetVersion)
-        }
-
-        setCompareWithUnsaved(false)
-        setToggleJSON(true)
-        setActivePanel('history')
-    }, [params.reviewConflict])
 
     function reloadDocument() {
         const parser = new URL(window.location.href)
@@ -211,17 +163,8 @@ const EditDocumentPage = ({
             return
         }
 
-        if (
-            isFormDirty &&
-            !confirm(
-                'Loading another version will discard your unsaved edits. Continue?'
-            )
-        ) {
-            return
-        }
-
         // todo: decide on appropriate action for versioned document error
-        const [versionedDocumentError, versionedDocument] = await fetchDocument(
+        const [_versionedDocumentError, versionedDocument] = await fetchDocument(
             documentTitle,
             modelName,
             version
@@ -230,9 +173,7 @@ const EditDocumentPage = ({
         setSourceChangeBlock(true)
 
         setFormData(adaptDocumentToLegacyDocument(versionedDocument))
-        if (history?.[0]?.modifiedOn === version) {
-            dismissLiveUpdate()
-        }
+        setLoadedDoc(versionedDocument)
 
         setTimeout(() => {
             setSourceChangeBlock(false)
@@ -241,29 +182,74 @@ const EditDocumentPage = ({
         getOldAndNewVersion(version)
     }
 
-    async function saveDocument(document) {
-        delete document._id
-        delete document.banTransitions
-        document['x-meditor'] = {
+    async function persistDocument(
+        documentToSave: any,
+        baseModifiedOn: string | undefined = formData?.modifiedOn
+    ) {
+        const payload = cloneDeep(documentToSave)
+        delete payload._id
+        delete payload.banTransitions
+        payload['x-meditor'] = {
             model: modelName,
-            // Carry the loaded version timestamp so the server can distinguish
+            // Carry the base version timestamp so the server can distinguish
             // normal sequential saves from stale-base concurrent overwrites.
-            ...(formData?.modifiedOn && { modifiedOn: formData.modifiedOn }),
+            ...(baseModifiedOn && { modifiedOn: baseModifiedOn }),
         }
 
-        const [error, _createdDocument] = await httpCreateDocument(
-            document,
-            modelName
-        )
+        const [error, _createdDocument] = await httpCreateDocument(payload, modelName)
 
         if (error) {
             setErrorNotification(error.message ?? 'Failed to update the document')
-            return
+            return false
         }
 
         setSuccessNotification('Successfully updated the document')
 
         reloadDocument()
+        return true
+    }
+
+    async function saveDocument(document: any) {
+        // Authoritative server-side check right at save time so a newer revision
+        // is caught even if the SSE connection briefly dropped.
+        const [latestError, latestDoc] = await fetchDocument(documentTitle, modelName)
+        const serverModifiedOn = latestDoc?.['x-meditor']?.modifiedOn
+        const serverState = latestDoc?.['x-meditor']?.state
+        const hasNewerServerVersion =
+            !latestError &&
+            Boolean(latestDoc) &&
+            Boolean(
+                (serverModifiedOn &&
+                    formData?.modifiedOn &&
+                    serverModifiedOn !== formData.modifiedOn) ||
+                    (serverState &&
+                        formData?.state &&
+                        serverState !== formData.state) ||
+                    liveUpdate
+            )
+
+        if (hasNewerServerVersion) {
+            const sameWorkflowState =
+                !serverState || !formData?.state || serverState === formData.state
+            const matchesCurrentEdits = hasSameDocumentContent(latestDoc, document)
+            const matchesLoadedBase = hasSameDocumentContent(latestDoc, loadedDoc)
+
+            // Only interrupt with the conflict diff when there is an actual data
+            // or workflow-state divergence. If the newer server revision matches
+            // either our current edits or the version we started from (in the same
+            // state), advance the base timestamp so the backend also sees a clean save.
+            if (sameWorkflowState && (matchesCurrentEdits || matchesLoadedBase)) {
+                return persistDocument(document, serverModifiedOn)
+            }
+
+            setPendingSaveDocument(document)
+            setLatestServerDocument(latestDoc)
+            setDiffModalMode('conflict')
+            setDiffModalOpen(true)
+            return false
+        }
+
+        return persistDocument(document)
     }
 
     async function updateDocumentState(state) {
@@ -273,7 +259,6 @@ const EditDocumentPage = ({
         // only allow updating the document during a state change if the user has edit privileges
         // this leaves it up to the workflow to determine whether updating via state change is allowed
         const canUpdateDocument = currentPrivileges.includes('edit') && document
-
         const expectedVersionParam = formData?.modifiedOn
             ? `&expectedVersion=${encodeURIComponent(formData.modifiedOn)}`
             : ''
@@ -388,79 +373,33 @@ const EditDocumentPage = ({
     }
 
     function toggleJsonDiffer() {
-        if (toggleJSON) {
-            if (compareWithUnsaved) {
-                closeUnsavedComparison()
-            } else {
-                setToggleJSON(false)
-            }
+        if (diffModalOpen) {
+            setDiffModalOpen(false)
             return
         }
 
-        setCompareWithUnsaved(false)
         getOldAndNewVersion(history?.[0]?.modifiedOn)
-        setToggleJSON(true)
+        setLatestServerDocument(null)
+        setDiffModalMode('versions')
+        setDiffModalOpen(true)
     }
 
-    function closeUnsavedComparison() {
-        setToggleJSON(false)
-        setCompareWithUnsaved(false)
-
-        if (previousScrollYRef.current !== null) {
-            const targetScrollY = previousScrollYRef.current
-            previousScrollYRef.current = null
-            window.scrollTo({ top: targetScrollY, behavior: 'smooth' })
-        }
+    function handleCloseDiffModal() {
+        setDiffModalOpen(false)
+        setPendingSaveDocument(null)
+        setLatestServerDocument(null)
     }
 
-    function toggleCompareWithLatest() {
-        const openingUnsavedDiff = !(toggleJSON && compareWithUnsaved)
+    async function handleOverwriteNewerVersion() {
+        const docToSave = pendingSaveDocument ?? formData?.doc
+        setPendingSaveDocument(null)
+        setLatestServerDocument(null)
 
-        if (!openingUnsavedDiff) {
-            closeUnsavedComparison()
+        if (!docToSave) {
             return
         }
 
-        previousScrollYRef.current = window.scrollY
-        getOldAndNewVersion(history?.[0]?.modifiedOn)
-        setCompareWithUnsaved(true)
-        setToggleJSON(true)
-
-        // Scroll the inline diff panel into view so curators deep in long forms
-        // immediately see the side-by-side comparison above the form.
-        setTimeout(() => {
-            jsonDiffContainerRef.current?.scrollIntoView({
-                behavior: 'smooth',
-                block: 'start',
-            })
-        }, 50)
-    }
-
-    function handleLoadLatestVersion(skipConfirmation = false) {
-        if (
-            !skipConfirmation &&
-            isFormDirty &&
-            !confirm(
-                'Loading the latest version will discard your unsaved edits. Continue?'
-            )
-        ) {
-            return
-        }
-
-        reloadDocument()
-    }
-
-    async function handleResolveConflict(conflictId: string) {
-        const [error] = await resolveConflict(conflictId)
-
-        if (error) {
-            setErrorNotification(
-                error.message ?? 'Failed to acknowledge concurrent-edit warning'
-            )
-            return
-        }
-
-        setSuccessNotification('Acknowledged concurrent-edit warning')
+        await persistDocument(docToSave)
     }
 
     return (
@@ -480,7 +419,7 @@ const EditDocumentPage = ({
 
             <DocumentHeader
                 activePanel={activePanel}
-                isJsonPanelOpen={toggleJSON}
+                isJsonPanelOpen={diffModalOpen}
                 document={formData}
                 model={model}
                 version={version}
@@ -491,36 +430,26 @@ const EditDocumentPage = ({
                 history={history}
             />
 
+            <JsonDiffModal
+                open={diffModalOpen}
+                mode={diffModalMode}
+                modelName={modelName}
+                documentTitle={documentTitle}
+                history={history}
+                currentVersion={currentVersion}
+                oldVersion={oldVersion}
+                onVersionSelected={versionSelected}
+                unsavedDocument={formData}
+                latestServerDocument={latestServerDocument}
+                onClose={handleCloseDiffModal}
+                onOverwriteNewerVersion={handleOverwriteNewerVersion}
+                onDiscardAndLoadLatest={reloadDocument}
+            />
+
             <div
                 className={styles.stage}
                 style={{ paddingRight: activePanel ? 450 : 0 }}
             >
-                {toggleJSON &&
-                    (compareWithUnsaved || (currentVersion && oldVersion)) && (
-                        <div
-                            ref={jsonDiffContainerRef}
-                            className={styles.jsonDiffView}
-                        >
-                            <JsonDiffViewer
-                                onVersionSelected={versionSelected}
-                                history={history}
-                                currentVersion={currentVersion}
-                                oldVersion={oldVersion}
-                                documentTitle={documentTitle}
-                                modelName={modelName}
-                                unsavedDocument={formData}
-                                compareWithUnsaved={compareWithUnsaved}
-                                onClose={() => {
-                                    if (compareWithUnsaved) {
-                                        closeUnsavedComparison()
-                                    } else {
-                                        setToggleJSON(false)
-                                    }
-                                }}
-                            />
-                        </div>
-                    )}
-
                 {model && formData && (
                     <DocumentForm
                         model={model}
@@ -553,17 +482,9 @@ const EditDocumentPage = ({
                 >
                     <DocumentHistory
                         history={history}
-                        loadedVersion={formData?.modifiedOn}
-                        liveUpdate={liveUpdate}
-                        unresolvedConflicts={unresolvedConflicts}
                         onVersionChange={loadDocumentVersion}
-                        onJSONDiffChange={() => setToggleJSON(!toggleJSON)}
-                        onResolveConflict={
-                            canAcknowledgeConflicts
-                                ? handleResolveConflict
-                                : undefined
-                        }
-                        showJSONView={toggleJSON}
+                        onJSONDiffChange={toggleJsonDiffer}
+                        showJSONView={diffModalOpen}
                     />
                 </DocumentPanel>
 
@@ -605,20 +526,6 @@ const EditDocumentPage = ({
                 }
                 largeModel={largeModel}
                 onDirtyChange={setIsFormDirty}
-                saveLabel={hasConflictOrUpdate ? 'Save Anyway' : 'Save'}
-                saveVariant={hasConflictOrUpdate ? 'warning' : 'secondary'}
-                CustomActions={
-                    hasConflictOrUpdate ? (
-                        <CollaborationConflictActions
-                            hasConflictOrUpdate={hasConflictOrUpdate}
-                            isComparingLatest={Boolean(
-                                toggleJSON && compareWithUnsaved
-                            )}
-                            onToggleCompareLatest={toggleCompareWithLatest}
-                            onLoadLatest={() => handleLoadLatestVersion(false)}
-                        />
-                    ) : null
-                }
                 TrailingContent={
                     hasOtherCollaborators ? (
                         <CollaboratorAvatars
@@ -649,7 +556,7 @@ export async function getServerSideProps(ctx: NextPageContext) {
     }
 
     // TODO: handle an error retrieving the model
-    const [modelError, modelWithWorkflow] = await getModelWithWorkflow(
+    const [_modelError, modelWithWorkflow] = await getModelWithWorkflow(
         modelName.toString(),
         pageDocument['x-meditor'].state,
         { populateMacroTemplates: true }
@@ -665,19 +572,10 @@ export async function getServerSideProps(ctx: NextPageContext) {
         decodeURIComponent(modelName.toString())
     )
 
-    const [conflictsError, initialConflicts] = await getUnresolvedDocumentConflicts({
-        modelName: decodeURIComponent(modelName.toString()),
-        documentTitle: decodeURIComponent(documentTitle.toString()),
-    })
-
     const currentPrivileges = privilegesForModelAndWorkflowNode(
         session.user,
         modelName.toString(),
         modelWithWorkflow.workflow.currentNode
-    )
-    const canAcknowledgeConflicts = canAcknowledgeModelConflicts(
-        session.user,
-        modelWithWorkflow
     )
 
     const props = {
@@ -687,8 +585,6 @@ export async function getServerSideProps(ctx: NextPageContext) {
         model: modelWithWorkflow,
         currentPrivileges,
         currentUid: session?.user?.uid ?? '',
-        initialConflicts: !conflictsError && initialConflicts ? initialConflicts : [],
-        canAcknowledgeConflicts,
     }
 
     return { props }

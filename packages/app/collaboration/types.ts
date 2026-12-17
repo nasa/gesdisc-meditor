@@ -28,8 +28,6 @@ export type DocumentConflict = {
     notifiedAt: string | null
     pendingRecipients: string[]
     previousModifiedOn?: string
-    resolvedAt: string | null
-    resolvedBy: string | null
     trigger: ConflictTrigger
 }
 
@@ -52,17 +50,11 @@ export type DocumentConflictInput = Pick<
 
 export type DocumentConflictRecord = Omit<
     DocumentConflict,
-    '_id' | 'createdAt' | 'notifiedAt' | 'resolvedAt'
+    '_id' | 'createdAt' | 'notifiedAt'
 > & {
     _id?: ObjectId
     createdAt: Date
     notifiedAt: Date | null
-    resolvedAt: Date | null
-}
-
-export type ResolveConflictInput = {
-    conflictId: string
-    resolvedBy: string
 }
 
 export type MarkRecipientNotifiedInput = {
@@ -89,16 +81,15 @@ export type CollaborationEvent =
     | { type: 'presence'; data: { collaborators: CollaboratorPresence[] } }
     | {
           type: 'documentSaved'
-          data: DocumentKey & { actorUid: string; modifiedOn: string }
+          data: DocumentKey & {
+              actorUid: string
+              modifiedOn: string
+              isNoOp?: boolean
+          }
       }
     | {
           type: 'stateChanged'
           data: DocumentKey & { actorUid: string; state: string; modifiedOn: string }
-      }
-    | { type: 'conflict'; data: { conflict: DocumentConflict } }
-    | {
-          type: 'conflictResolved'
-          data: { conflictId: string; resolvedBy: string }
       }
 
 export type ConnectionRegistrationInput = PresenceKey & { connectionId: string }
@@ -125,13 +116,6 @@ export type UpdatePresenceInput = DocumentKey & {
     isEditing: boolean
 }
 
-export type ResolveDocumentConflictInput = Pick<
-    ResolveConflictInput,
-    'conflictId'
-> & {
-    user: User
-}
-
 export type CollaborationPublisher = {
     publish: (input: PublishInput) => void
 }
@@ -153,6 +137,7 @@ export type HandleDocumentSavedInput = DocumentKey & {
     incomingModifiedOn?: string
     previousVersion: PreviousDocumentSnapshot | null
     skipVersionChecks?: boolean
+    isNoOp?: boolean
     hub?: CollaborationPublisher
 }
 

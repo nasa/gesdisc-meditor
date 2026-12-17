@@ -1,21 +1,17 @@
-import { useState } from 'react'
 import Button from 'react-bootstrap/Button'
 import Card from 'react-bootstrap/Card'
-import OverlayTrigger from 'react-bootstrap/OverlayTrigger'
-import Tooltip from 'react-bootstrap/Tooltip'
 import { FaRegDotCircle, FaArrowRight } from 'react-icons/fa'
 import { IoMdEye, IoMdEyeOff } from 'react-icons/io'
-import type { ConflictTrigger, DocumentConflict } from '../../collaboration/types'
-import type { LiveDocumentUpdate } from '../../collaboration/use-document-collaboration'
 import { useLocalStorage } from '../../lib/use-localstorage.hook'
 import styles from './document-history.module.css'
 import DocumentStateBadge from './document-state-badge'
 
-const TRIGGER_LABELS: Record<ConflictTrigger, string> = {
-    stale_base: 'saved over an older version',
-    rapid_succession: 'saved right after another update',
-    active_editor: 'saved while another user was actively editing',
-    racing_state_change: 'changed state right after another update',
+const sortByLastModifiedDesc = (a, b) => {
+    // Used to sort the history details in descending order. NO LONGER USED
+    let dateA = new Date(a.modifiedOn)
+    let dateB = new Date(b.modifiedOn)
+
+    return dateA > dateB ? -1 : dateA < dateB ? 1 : 0
 }
 
 const formatDate = date => {
@@ -33,8 +29,8 @@ const formatDate = date => {
     return formattedDate
 }
 
-const PastState = ({ state, highlight = false }) => (
-    <div className={`${styles.pastState} ${highlight ? styles.latestPastState : ''}`}>
+const PastState = ({ state }) => (
+    <div className={styles.pastState}>
         <div>
             <FaRegDotCircle className={styles.dotCircleIcon} />
             <div>
@@ -44,10 +40,7 @@ const PastState = ({ state, highlight = false }) => (
                 </div>
                 <div className={styles.stateModifier}>
                     <em>
-                        {state.modifiedBy} on{' '}
-                        <time dateTime={state.modifiedOn} suppressHydrationWarning>
-                            {formatDate(state.modifiedOn)}
-                        </time>
+                        {state.modifiedBy} on {formatDate(state.modifiedOn)}
                     </em>
                 </div>
             </div>
@@ -55,34 +48,18 @@ const PastState = ({ state, highlight = false }) => (
     </div>
 )
 
-type DocumentHistoryProps = {
-    history?: any[] | null
-    loadedVersion?: string
-    liveUpdate?: LiveDocumentUpdate | null
-    unresolvedConflicts?: DocumentConflict[]
-    onVersionChange: (modifiedOn: string) => void
-    onJSONDiffChange: () => void
-    onResolveConflict?: (conflictId: string) => Promise<void>
-    showJSONView: boolean
-}
-
 const DocumentHistory = ({
     history = [],
-    loadedVersion,
-    liveUpdate = null,
-    unresolvedConflicts = [],
     onVersionChange,
     onJSONDiffChange,
-    onResolveConflict,
     showJSONView,
-}: DocumentHistoryProps) => {
+}) => {
     const [historyPreferences, setHistoryPreferences] = useLocalStorage(
         'historyPreferences',
         {
             showDetails: true, // Initial value if historyPreferences.showDetails not set on local storage.
         }
     )
-    const [resolvingId, setResolvingId] = useState<string | null>(null)
 
     const toggleShowDetails = () => {
         setHistoryPreferences({
@@ -91,40 +68,14 @@ const DocumentHistory = ({
         })
     }
 
-    async function handleResolve(conflictId: string) {
-        if (!onResolveConflict) {
-            return
-        }
+    function toggleActiveHistory(ev) {
+        document
+            .querySelectorAll('div[class^="document-history_card"]')
+            .forEach(item => {
+                item.classList.remove(`${styles.activeHistory}`)
+            })
 
-        setResolvingId(conflictId)
-        try {
-            await onResolveConflict(conflictId)
-        } finally {
-            setResolvingId(null)
-        }
-    }
-
-    const activeVersion = loadedVersion ?? history?.[0]?.modifiedOn
-    const hasNewerRevision = Boolean(
-        activeVersion && history?.some(item => item.modifiedOn > activeVersion)
-    )
-    const isViewingOlderVersion = Boolean(
-        activeVersion &&
-            history?.[0]?.modifiedOn &&
-            activeVersion !== history[0].modifiedOn
-    )
-    const historyVersions = new Set((history ?? []).map(item => item.modifiedOn))
-    const conflictsByVersion = new Map<string, DocumentConflict[]>()
-    const unmatchedConflicts: DocumentConflict[] = []
-
-    for (const conflict of unresolvedConflicts) {
-        if (historyVersions.has(conflict.documentModifiedOn)) {
-            const existing = conflictsByVersion.get(conflict.documentModifiedOn) ?? []
-            existing.push(conflict)
-            conflictsByVersion.set(conflict.documentModifiedOn, existing)
-        } else {
-            unmatchedConflicts.push(conflict)
-        }
+        ev.target.closest('.card').classList.add(`${styles.activeHistory}`)
     }
 
     return (
@@ -157,57 +108,6 @@ const DocumentHistory = ({
                 </Button>
             </div>
 
-            {unmatchedConflicts.length > 0 && (
-                <div role="status" aria-live="polite" className={styles.unmatchedBox}>
-                    <p className={styles.unmatchedTitle}>
-                        <strong>
-                            {unmatchedConflicts.length === 1
-                                ? '1 unresolved concurrent-edit conflict'
-                                : `${unmatchedConflicts.length} unresolved concurrent-edit conflicts`}
-                        </strong>
-                    </p>
-                    <ul className={styles.conflictList}>
-                        {unmatchedConflicts.map(conflict => (
-                            <li key={conflict._id} className={styles.conflictRow}>
-                                <span>
-                                    <strong>{conflict.actorUid}</strong>{' '}
-                                    {TRIGGER_LABELS[conflict.trigger]}
-                                </span>
-                                {onResolveConflict && (
-                                    <OverlayTrigger
-                                        placement="left"
-                                        overlay={
-                                            <Tooltip
-                                                id={`acknowledge-unmatched-${conflict._id}`}
-                                            >
-                                                Clears this collision warning for
-                                                everyone without modifying the
-                                                document
-                                            </Tooltip>
-                                        }
-                                    >
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="outline-dark"
-                                            disabled={resolvingId === conflict._id}
-                                            aria-label={`Acknowledge collision warning from ${conflict.actorUid} on ${conflict.documentModifiedOn}`}
-                                            onClick={() =>
-                                                void handleResolve(conflict._id)
-                                            }
-                                        >
-                                            {resolvingId === conflict._id
-                                                ? 'Acknowledging…'
-                                                : 'Acknowledge'}
-                                        </Button>
-                                    </OverlayTrigger>
-                                )}
-                            </li>
-                        ))}
-                    </ul>
-                </div>
-            )}
-
             {history === null ? (
                 <p className="text-center py-4 text-danger">
                     mEditor had an error getting the history for this document. Please
@@ -216,143 +116,48 @@ const DocumentHistory = ({
                     link at the top of the page.
                 </p>
             ) : (
-                history.map((item, itemIndex) => {
-                    const isLoaded = item.modifiedOn === activeVersion
-                    const isNewer = Boolean(
-                        activeVersion && item.modifiedOn > activeVersion
-                    )
-                    const hasLiveStateChange = Boolean(
-                        liveUpdate?.kind === 'stateChanged' && itemIndex === 0
-                    )
-                    const cardConflicts =
-                        conflictsByVersion.get(item.modifiedOn) ?? []
-                    const hasConflict = cardConflicts.length > 0
-                    const badgeSuffix = isNewer
-                        ? 'Newer'
-                        : hasLiveStateChange
-                        ? 'Updated'
-                        : isLoaded && (hasNewerRevision || isViewingOlderVersion)
-                        ? 'Loaded'
-                        : ''
-                    const badgeVariant =
-                        isNewer || hasLiveStateChange ? 'warning' : ''
-
-                    return (
-                        <Card
-                            key={item.modifiedOn}
-                            className={`${styles.card} ${
-                                isLoaded ? styles.activeHistory : ''
-                            } ${
-                                isNewer || hasLiveStateChange
-                                    ? styles.newerHistory
-                                    : ''
-                            } ${hasConflict ? styles.conflictHistory : ''}`}
-                            onClick={() => {
-                                onVersionChange(item.modifiedOn)
-                            }}
-                        >
-                            <Card.Body>
-                                <div className={styles.body}>
-                                    <div className={styles.meta}>
-                                        <a suppressHydrationWarning>
-                                            {formatDate(item.modifiedOn)}
-                                        </a>
-                                        <span>{item.modifiedBy}</span>
-                                    </div>
-
-                                    <div>
-                                        <DocumentStateBadge
-                                            document={item}
-                                            labelSuffix={badgeSuffix}
-                                            variant={badgeVariant}
-                                        />
-                                    </div>
+                history.map((item, index) => (
+                    <Card
+                        key={item.modifiedOn}
+                        className={`${styles.card} ${
+                            index === 0 ? styles.activeHistory : ''
+                        }`}
+                        onClick={ev => {
+                            onVersionChange(item.modifiedOn)
+                            toggleActiveHistory(ev)
+                        }}
+                    >
+                        <Card.Body>
+                            <div className={styles.body}>
+                                <div className={styles.meta}>
+                                    <a>{formatDate(item.modifiedOn)}</a>
+                                    {item.modifiedBy}
                                 </div>
 
-                                {hasConflict && (
-                                    <div
-                                        className={styles.cardConflicts}
-                                        onClick={event => event.stopPropagation()}
-                                    >
-                                        {cardConflicts.map(conflict => (
-                                            <div
-                                                key={conflict._id}
-                                                className={styles.conflictRow}
-                                            >
-                                                <span>
-                                                    <strong>
-                                                        Possible collision:
-                                                    </strong>{' '}
-                                                    {conflict.actorUid}{' '}
-                                                    {TRIGGER_LABELS[conflict.trigger]}
-                                                </span>
-                                                {onResolveConflict && (
-                                                    <OverlayTrigger
-                                                        placement="left"
-                                                        overlay={
-                                                            <Tooltip
-                                                                id={`acknowledge-conflict-${conflict._id}`}
-                                                            >
-                                                                Clears this collision
-                                                                warning for everyone
-                                                                without modifying the
-                                                                document
-                                                            </Tooltip>
-                                                        }
-                                                    >
-                                                        <Button
-                                                            type="button"
-                                                            size="sm"
-                                                            variant="outline-dark"
-                                                            disabled={
-                                                                resolvingId ===
-                                                                conflict._id
-                                                            }
-                                                            aria-label={`Acknowledge collision warning from ${conflict.actorUid} on ${conflict.documentModifiedOn}`}
-                                                            onClick={() =>
-                                                                void handleResolve(
-                                                                    conflict._id
-                                                                )
-                                                            }
-                                                        >
-                                                            {resolvingId ===
-                                                            conflict._id
-                                                                ? 'Acknowledging…'
-                                                                : 'Acknowledge'}
-                                                        </Button>
-                                                    </OverlayTrigger>
-                                                )}
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
+                                <div>
+                                    <DocumentStateBadge document={item} />
+                                </div>
+                            </div>
 
-                                {item.states?.length > 0 && (
-                                    <div
-                                        className={`${styles.pastStates} ${
-                                            historyPreferences.showDetails ||
-                                            hasLiveStateChange
-                                                ? styles.visible
-                                                : ''
-                                        }`}
-                                    >
-                                        {item.states.map((state, stateIndex) => (
-                                            <PastState
-                                                state={state}
-                                                highlight={
-                                                    hasLiveStateChange &&
-                                                    stateIndex ===
-                                                        item.states.length - 1
-                                                }
-                                                key={state.source + state.modifiedOn}
-                                            />
-                                        ))}
-                                    </div>
-                                )}
-                            </Card.Body>
-                        </Card>
-                    )
-                })
+                            {item.states?.length > 0 && (
+                                <div
+                                    className={`${styles.pastStates} ${
+                                        historyPreferences.showDetails
+                                            ? styles.visible
+                                            : ''
+                                    }`}
+                                >
+                                    {item.states.map(state => (
+                                        <PastState
+                                            state={state}
+                                            key={state.source + state.modifiedOn}
+                                        />
+                                    ))}
+                                </div>
+                            )}
+                        </Card.Body>
+                    </Card>
+                ))
             )}
         </div>
     )

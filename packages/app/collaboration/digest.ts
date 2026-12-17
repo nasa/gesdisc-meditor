@@ -232,7 +232,7 @@ async function isGroupReadyToNotify({
  * back to `body` for legacy messages) as the HTML part before appending the
  * mandatory `link` footer. Providing both gives plain-text clients readable
  * lines and HTML/SES clients a semantic bulleted list with clickable links
- * directly into each conflict's diff review (`?reviewConflict=<id>`).
+ * directly to each affected document.
  */
 function buildDigestEmail({
     formattedRecipient,
@@ -251,15 +251,13 @@ function buildDigestEmail({
 
     const intro = `mEditor detected possible concurrent edits on ${uniqueTitles.length} ${modelName} document(s) you recently worked on:`
     const closing =
-        'Please review the latest version(s) in mEditor and acknowledge the warning in the History panel once reconciled.'
+        'Please review the latest version(s) in mEditor to ensure your changes were preserved.'
 
     const items = conflicts.map(conflict => ({
         title: conflict.documentTitle,
         actorUid: conflict.actorUid,
         triggerReason: TRIGGER_DESCRIPTIONS[conflict.trigger],
-        url: buildMeditorUrl([conflict.modelName, conflict.documentTitle], {
-            reviewConflict: conflict._id,
-        }),
+        url: buildMeditorUrl([conflict.modelName, conflict.documentTitle]),
     }))
 
     const body = [

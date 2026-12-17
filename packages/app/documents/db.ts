@@ -64,12 +64,11 @@ class DocumentsDb {
     }
 
     /**
-     * Lightweight lookup of the latest non-deleted revision's `modifiedOn` and `modifiedBy`.
-     *
-     * Used by pre-save collision detection instead of `getDocument` to avoid running the full
-     * state/privilege aggregation pipeline or transferring full document payloads.
+     * Fetches the latest non-deleted revision's metadata, workflow state, and
+     * body for pre-save collision and no-op detection without running the full
+     * privilege aggregation pipeline.
      */
-    async getLatestDocumentMetadata({
+    async getLatestDocumentSnapshot({
         documentTitle,
         modelName,
         titleProperty,
@@ -77,7 +76,12 @@ class DocumentsDb {
         documentTitle: string
         modelName: string
         titleProperty: string
-    }): Promise<{ modifiedOn: string; modifiedBy: string } | null> {
+    }): Promise<{
+        modifiedOn: string
+        modifiedBy: string
+        state?: string
+        document: Record<string, unknown>
+    } | null> {
         const latest = await this.#db.collection(modelName).findOne(
             {
                 [titleProperty]: documentTitle,
@@ -85,10 +89,6 @@ class DocumentsDb {
             },
             {
                 sort: { 'x-meditor.modifiedOn': -1 },
-                projection: {
-                    'x-meditor.modifiedOn': 1,
-                    'x-meditor.modifiedBy': 1,
-                },
             }
         )
 
@@ -96,9 +96,16 @@ class DocumentsDb {
             return null
         }
 
+        const states = latest['x-meditor'].states
+        const lastState = Array.isArray(states) ? states[states.length - 1] : null
+
         return {
             modifiedOn: latest['x-meditor'].modifiedOn,
-            modifiedBy: latest['x-meditor'].modifiedBy,
+            // Credit the user who performed the latest state transition (when present)
+            // so saving over someone else's recent publish isn't mistaken for a self-edit.
+            modifiedBy: lastState?.modifiedBy || latest['x-meditor'].modifiedBy,
+            state: lastState?.target,
+            document: makeSafeObjectIDs(latest),
         }
     }
 

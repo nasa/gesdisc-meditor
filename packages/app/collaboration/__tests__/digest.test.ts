@@ -178,11 +178,10 @@ describe('collaboration/digest', () => {
         })
 
         expect(sent).toHaveLength(2)
-        expect(sent[0].body).toContain(
-            '/meditor/Alerts/Single%20Alert?reviewConflict='
-        )
+        expect(sent[0].body).toContain('/meditor/Alerts/Single%20Alert')
+        expect(sent[0].body).not.toContain('reviewConflict=')
+        expect(sent[0].body).not.toContain('acknowledge')
         expect(sent[0].htmlBody).toContain('<ul><li><a href="')
-        expect(sent[0].htmlBody).toContain('reviewConflict=')
         expect(sent[0].htmlBody).toContain('>Single Alert</a>')
         expect(sent[0].link.url).toMatch(/\/meditor$/)
     })

@@ -8,6 +8,7 @@ import {
     handleDocumentSaved,
     handleDocumentStateChanged,
 } from '../collaboration/collisions'
+import { hasSameDocumentContent } from '../collaboration/content'
 import type { ErrorData, User } from '../declarations'
 import {
     constructEmailMessageForStateChange,
@@ -115,13 +116,13 @@ export async function createDocument(
             )
         )
 
-        // Capture the caller's base `modifiedOn` and the current latest DB metadata *before*
-        // mutating `x-meditor` and inserting, so collision detection compares against the
-        // pre-insert state. Failure here must never block a save.
+        // Capture the caller's base `modifiedOn` and the current latest DB snapshot *before*
+        // mutating `x-meditor` and inserting, so collision and no-op detection compare against
+        // the pre-insert state. Failure here must never block a save.
         const incomingModifiedOn: string | undefined =
             document?.['x-meditor']?.modifiedOn
-        const previousVersion = await documentsDb
-            .getLatestDocumentMetadata({
+        const previousSnapshot = await documentsDb
+            .getLatestDocumentSnapshot({
                 documentTitle: document[titleProperty],
                 modelName: modelWithWorkflow.name,
                 titleProperty,
@@ -178,6 +179,12 @@ export async function createDocument(
             targetState
         )
 
+        const isNoOp = Boolean(
+            previousSnapshot &&
+                previousSnapshot.state === targetState &&
+                hasSameDocumentContent(previousSnapshot.document, insertedDocument)
+        )
+
         // Non-blocking collaboration hook: records write activity, broadcasts live save event,
         // and persists any detected collision without affecting the 2xx response.
         await handleDocumentSaved({
@@ -186,8 +193,14 @@ export async function createDocument(
             actorUid: user.uid,
             documentModifiedOn: modifiedDate,
             incomingModifiedOn,
-            previousVersion,
+            previousVersion: previousSnapshot
+                ? {
+                      modifiedOn: previousSnapshot.modifiedOn,
+                      modifiedBy: previousSnapshot.modifiedBy,
+                  }
+                : null,
             skipVersionChecks: options?.skipVersionChecks,
+            isNoOp,
         })
 
         return [

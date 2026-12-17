@@ -5,7 +5,6 @@ import SearchFilter from './search-filter'
 import styles from './search-status-bar.module.css'
 import { MdAdd } from 'react-icons/md'
 import { privilegesForModelAndWorkflowNode, rolesForModel } from 'auth/utilities'
-import { POSSIBLE_COLLISION_FILTER } from '../../collaboration/http'
 import { useRouter } from 'next/router'
 import { useSession } from 'next-auth/react'
 
@@ -17,10 +16,8 @@ const SearchStatusBar = ({
     onAddNew,
     searchOptions,
     onFilterChange,
-    canFilterCollisions = false,
-    collisionDocumentCount = 0,
 }) => {
-    const { data: session, status } = useSession()
+    const { data: session } = useSession()
     const offset = currentPage * itemsPerPage
     const router = useRouter()
     const { modelName } = router.query
@@ -104,15 +101,6 @@ const SearchStatusBar = ({
                                         {state}
                                     </option>
                                 ))}
-
-                                {canFilterCollisions && (
-                                    <option value={POSSIBLE_COLLISION_FILTER}>
-                                        {'\u26A0\uFE0F'} Possible Collision
-                                        {collisionDocumentCount > 0
-                                            ? ` (${collisionDocumentCount})`
-                                            : ''}
-                                    </option>
-                                )}
                             </select>
                         </label>
                     </div>

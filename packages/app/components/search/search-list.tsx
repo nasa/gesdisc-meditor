@@ -2,16 +2,12 @@ import Pagination from '../pagination'
 import SearchResult from './search-result'
 import SearchStatusBar from './search-status-bar'
 import styles from './search-list.module.css'
-import { POSSIBLE_COLLISION_FILTER } from '../../collaboration/http'
 import { findUnsavedDocumentsByModel } from '../../lib/unsaved-changes'
 import { IoMdArrowDropdown } from 'react-icons/io'
 import { useEffect, useState } from 'react'
 import type { DocumentsSearchOptions, ModelWithWorkflow } from '../../models/types'
 import type { Document } from '../../documents/types'
-import type {
-    CollaboratorPresence,
-    DocumentConflict,
-} from '../../collaboration/types'
+import type { CollaboratorPresence } from '../../collaboration/types'
 
 interface SearchListProps {
     documents: Document[]
@@ -22,9 +18,7 @@ interface SearchListProps {
     onSortChange: Function
     onFilterChange: Function
     presenceByTitle?: Record<string, CollaboratorPresence[]>
-    conflictsByTitle?: Record<string, DocumentConflict[]>
     currentUid?: string
-    canFilterCollisions?: boolean
 }
 
 /**
@@ -39,9 +33,7 @@ const SearchList = ({
     onSortChange,
     onFilterChange,
     presenceByTitle = {},
-    conflictsByTitle = {},
     currentUid = '',
-    canFilterCollisions = false,
 }: SearchListProps) => {
     const [currentPage, setCurrentPage] = useState(0)
     const [localDocuments, setLocalDocuments] = useState([])
@@ -55,13 +47,8 @@ const SearchList = ({
         refreshLocalDocuments()
     }, [])
 
-    // Combine local storage documents (unsaved) with database documents,
-    // excluding unsaved local drafts when filtering for server collisions.
-    const isCollisionFilter = searchOptions.filter === POSSIBLE_COLLISION_FILTER
-    const listDocuments = isCollisionFilter
-        ? documents
-        : [].concat(localDocuments, documents)
-    const collisionDocumentCount = Object.keys(conflictsByTitle).length
+    // combine local storage documents (unsaved) with database documents
+    const listDocuments = [].concat(localDocuments, documents)
 
     function refreshLocalDocuments() {
         setLocalDocuments(findUnsavedDocumentsByModel(model.name))
@@ -129,8 +116,6 @@ const SearchList = ({
                 onAddNew={onAddNew}
                 searchOptions={searchOptions}
                 onFilterChange={onFilterChange}
-                canFilterCollisions={canFilterCollisions}
-                collisionDocumentCount={collisionDocumentCount}
             />
             {listDocuments.length > 0 && (
                 <div className={styles.select}>
@@ -187,9 +172,6 @@ const SearchList = ({
                                         }
                                         collaborators={
                                             presenceByTitle[document.title] ?? []
-                                        }
-                                        conflicts={
-                                            conflictsByTitle[document.title] ?? []
                                         }
                                         currentUid={currentUid}
                                     />

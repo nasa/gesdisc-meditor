@@ -1,6 +1,5 @@
 import { onlyUnique } from 'utils/array'
 import { User } from 'declarations'
-import type { ModelWithWorkflow } from 'models/types'
 import { WorkflowNode } from 'workflows/types'
 
 export function rolesForModel(
@@ -11,41 +10,6 @@ export function rolesForModel(
         .filter(role => role.model === modelName) // only get roles for the requested model name
         .map(role => role.role) // retrieve the role name
         .filter(onlyUnique)
-}
-
-/**
- * Returns true when the user currently holds a write (`edit`/`create`) or
- * workflow-transition role on `model`, excluding read-only and comment-only users
- * as well as users whose roles on the model have been revoked.
- */
-export function canAcknowledgeModelConflicts(
-    user: User | undefined,
-    model: Pick<ModelWithWorkflow, 'name' | 'workflow'> | undefined
-): boolean {
-    if (!user || !model?.workflow) {
-        return false
-    }
-
-    const userRoles = new Set(rolesForModel(user, model.name))
-    if (!userRoles.size) {
-        return false
-    }
-
-    const hasWritePrivilege = (model.workflow.nodes ?? []).some(node =>
-        (node.privileges ?? []).some(
-            entry =>
-                userRoles.has(entry.role) &&
-                (entry.privilege ?? []).some(
-                    privilege => privilege === 'edit' || privilege === 'create'
-                )
-        )
-    )
-
-    if (hasWritePrivilege) {
-        return true
-    }
-
-    return (model.workflow.edges ?? []).some(edge => userRoles.has(edge.role))
 }
 
 export function privilegesForModelAndWorkflowNode(

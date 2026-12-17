@@ -3,13 +3,7 @@ import type { User } from '../../declarations'
 import { getDb } from '../../lib/connections'
 import alertsModel from '../../models/__tests__/__fixtures__/models/alerts.json'
 import editPublishWorkflow from '../../workflows/__tests__/__fixtures__/edit-publish.json'
-import { getConflictsDb } from '../db'
-import {
-    getUnresolvedDocumentConflicts,
-    removeDocumentPresence,
-    resolveDocumentConflict,
-    updateDocumentPresence,
-} from '../service'
+import { removeDocumentPresence, updateDocumentPresence } from '../service'
 
 const mockAlertDocument = {
     title: 'Test Alert',
@@ -134,65 +128,5 @@ describe('Collaboration Service', () => {
 
         expect(removeError).toBeNull()
         expect(remaining.map(c => c.uid)).toEqual(['bob'])
-    })
-
-    test('reads unresolved conflicts and requires authentication to resolve them', async () => {
-        const conflictsDb = await getConflictsDb()
-        const conflict = await conflictsDb.recordConflict({
-            modelName: 'Alerts',
-            documentTitle: 'Test Alert',
-            documentModifiedOn: '2026-12-14T12:01:00.000Z',
-            trigger: 'stale_base',
-            actorUid: 'alice',
-            affectedUids: ['bob'],
-        })
-
-        const [unauthError] = await resolveDocumentConflict({
-            conflictId: conflict._id,
-            user: undefined,
-        })
-        expect(unauthError).toBeTruthy()
-        expect((unauthError as any).status).toBe(401)
-
-        // Read-only / revoked users (no write or workflow roles on the model) receive 403
-        const [forbiddenError] = await resolveDocumentConflict({
-            conflictId: conflict._id,
-            user: viewerUser,
-        })
-        expect(forbiddenError).toBeTruthy()
-        expect((forbiddenError as any).status).toBe(403)
-
-        const [beforeError, beforeResolve] = await getUnresolvedDocumentConflicts({
-            modelName: 'Alerts',
-            documentTitle: 'Test Alert',
-        })
-        expect(beforeError).toBeNull()
-        expect(beforeResolve).toHaveLength(1)
-
-        const [resolveError, resolvedConflict] = await resolveDocumentConflict({
-            conflictId: conflict._id,
-            user: authorUser,
-        })
-        expect(resolveError).toBeNull()
-        expect(resolvedConflict).toMatchObject({
-            _id: conflict._id,
-            resolvedBy: 'alice',
-        })
-        expect(resolvedConflict.resolvedAt).toBeTruthy()
-
-        const [missingError, missingConflict] = await resolveDocumentConflict({
-            conflictId: 'not-a-valid-id',
-            user: authorUser,
-        })
-        expect(missingError).toBeTruthy()
-        expect((missingError as any).status).toBe(404)
-        expect(missingConflict).toBeNull()
-
-        const [afterError, afterResolve] = await getUnresolvedDocumentConflicts({
-            modelName: 'Alerts',
-            documentTitle: 'Test Alert',
-        })
-        expect(afterError).toBeNull()
-        expect(afterResolve).toHaveLength(0)
     })
 })

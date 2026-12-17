@@ -1,15 +1,9 @@
 import { format } from 'date-fns'
 import Link from 'next/link'
-import { useContext, useId, useState } from 'react'
-import OverlayTrigger from 'react-bootstrap/OverlayTrigger'
-import Tooltip from 'react-bootstrap/Tooltip'
+import { useContext, useState } from 'react'
 import { FaRegClone } from 'react-icons/fa'
 import { IoMdTrash } from 'react-icons/io'
-import type {
-    CollaboratorPresence,
-    ConflictTrigger,
-    DocumentConflict,
-} from '../../collaboration/types'
+import type { CollaboratorPresence } from '../../collaboration/types'
 import {
     removeUnsavedDocumentFromLS,
     UnsavedDocument,
@@ -19,18 +13,11 @@ import { AppContext } from '../app-store'
 import CloneDocumentModal from '../document/clone-document-modal'
 import CollaboratorAvatars from '../document/collaborator-avatars'
 import DocumentStateBadge from '../document/document-state-badge'
-import { privilegesForModelAndWorkflowNode, rolesForModel } from 'auth/utilities'
+import { privilegesForModelAndWorkflowNode } from 'auth/utilities'
 import { useSession } from 'next-auth/react'
 import IconButton from '../icon-button'
 import StateBadge from '../state-badge'
 import styles from './search-result.module.css'
-
-const TRIGGER_LABELS: Record<ConflictTrigger, string> = {
-    stale_base: 'saved over an older version',
-    rapid_succession: 'saved right after another update',
-    active_editor: 'saved while another user was actively editing',
-    racing_state_change: 'changed state right after another update',
-}
 
 interface SearchResultProps {
     model: any // what is the type of model here?
@@ -42,7 +29,6 @@ interface SearchResultProps {
     selectedDocuments?: any
     toggleDocumentSelection?: Function
     collaborators?: CollaboratorPresence[]
-    conflicts?: DocumentConflict[]
     currentUid?: string
 }
 
@@ -56,13 +42,11 @@ const SearchResult = ({
     selectedDocuments,
     toggleDocumentSelection,
     collaborators = [],
-    conflicts = [],
     currentUid = '',
 }: SearchResultProps) => {
-    const collisionTooltipId = useId()
     const { setSuccessNotification } = useContext(AppContext)
     const [showCloneDocumentModal, setShowCloneDocumentModal] = useState(false)
-    const { data: session, status } = useSession()
+    const { data: session } = useSession()
 
     const currentPrivileges = privilegesForModelAndWorkflowNode(
         session?.user,
@@ -151,63 +135,7 @@ const SearchResult = ({
                     <StateBadge variant="warning">Unsaved</StateBadge>
                 )}
                 {!isLocalDocument && (
-                    <div className={styles.stateCell}>
-                        {conflicts.length > 0 && (
-                            <OverlayTrigger
-                                placement="top"
-                                overlay={
-                                    <Tooltip id={collisionTooltipId}>
-                                        Review collision diff:{' '}
-                                        {conflicts
-                                            .map(
-                                                conflict =>
-                                                    `${conflict.actorUid} ${
-                                                        TRIGGER_LABELS[
-                                                            conflict.trigger
-                                                        ]
-                                                    }`
-                                            )
-                                            .join('; ')}
-                                    </Tooltip>
-                                }
-                            >
-                                <Link
-                                    href={`/${encodeURIComponent(
-                                        document.model
-                                    )}/${encodeURIComponent(
-                                        document.title
-                                    )}?reviewConflict=${encodeURIComponent(
-                                        conflicts[0]._id
-                                    )}`}
-                                    legacyBehavior
-                                >
-                                    <a
-                                        className={styles.collisionIconLink}
-                                        aria-label={`Review collision diff for ${
-                                            document.title
-                                        }: ${conflicts
-                                            .map(
-                                                conflict =>
-                                                    `${conflict.actorUid} ${
-                                                        TRIGGER_LABELS[
-                                                            conflict.trigger
-                                                        ]
-                                                    }`
-                                            )
-                                            .join('; ')}`}
-                                    >
-                                        <span aria-hidden="true">
-                                            {'\u26A0\uFE0F'}
-                                        </span>
-                                    </a>
-                                </Link>
-                            </OverlayTrigger>
-                        )}
-                        <DocumentStateBadge
-                            document={document}
-                            modelName={modelName}
-                        />
-                    </div>
+                    <DocumentStateBadge document={document} modelName={modelName} />
                 )}
             </div>
 
@@ -241,7 +169,7 @@ const SearchResult = ({
                 documentTitle={document.title}
                 show={showCloneDocumentModal}
                 onCancel={() => setShowCloneDocumentModal(false)}
-                onSuccess={newDocument => {
+                onSuccess={() => {
                     setShowCloneDocumentModal(false)
                     onCloned()
                 }}

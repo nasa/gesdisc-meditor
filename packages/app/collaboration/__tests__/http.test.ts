@@ -3,9 +3,7 @@ import {
     getCollaborationPresenceUrl,
     getCollaborationStreamUrl,
     getModelCollaborationUrl,
-    getResolveConflictUrl,
     postDocumentPresence,
-    resolveConflictById,
     schedulePresenceLeaveBeacon,
 } from '../http'
 
@@ -40,10 +38,6 @@ describe('collaboration/http', () => {
             })
         ).toBe(
             '/meditor/api/collaboration/models/News/documents/Hello%20World/presence'
-        )
-
-        expect(getResolveConflictUrl('abc123')).toBe(
-            '/meditor/api/collaboration/conflicts/abc123/resolve'
         )
 
         expect(getModelCollaborationUrl('Collection Metadata')).toBe(
@@ -87,19 +81,6 @@ describe('collaboration/http', () => {
         )
     })
 
-    test('resolveConflictById returns error tuple when server responds with non-2xx', async () => {
-        globalThis.fetch = jest.fn().mockResolvedValue({
-            ok: false,
-            json: async () => ({ status: 404, error: 'Conflict not found' }),
-        }) as any
-
-        const [error, resolved] = await resolveConflictById('missing-id')
-
-        expect(resolved).toBeNull()
-        expect(error && 'status' in error ? error.status : undefined).toBe(404)
-        expect(error?.message).toBe('Conflict not found')
-    })
-
     test('schedulePresenceLeaveBeacon uses fetchLater with AbortSignal and absorbs quota errors', () => {
         const fetchLaterSpy = jest.fn().mockImplementation(() => {
             throw new DOMException('Quota exceeded', 'QuotaExceededError')
@@ -127,7 +108,7 @@ describe('collaboration/http', () => {
         )
     })
 
-    test('fetchModelCollaborationSummary returns presence and conflicts for a model', async () => {
+    test('fetchModelCollaborationSummary returns presence for a model', async () => {
         const mockSummary = {
             presence: [
                 {
@@ -140,7 +121,6 @@ describe('collaboration/http', () => {
                     updatedAt: '2026-12-16T12:00:00.000Z',
                 },
             ],
-            conflicts: [],
         }
 
         globalThis.fetch = jest.fn().mockResolvedValue({

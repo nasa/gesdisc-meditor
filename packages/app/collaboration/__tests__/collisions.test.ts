@@ -90,12 +90,9 @@ describe('Collaboration Collision Detection', () => {
             expect(selfEdit).toBeNull()
 
             const conflictsDb = await getConflictsDb()
-            expect(
-                await conflictsDb.getUnresolvedDocumentConflicts({
-                    modelName: 'News',
-                    documentTitle: 'Doc A',
-                })
-            ).toHaveLength(0)
+            expect(await conflictsDb.getPendingNotificationConflicts()).toHaveLength(
+                0
+            )
 
             const activityDb = await getActivityDb()
             const activity = await activityDb.getActivityForUsers({
@@ -148,7 +145,7 @@ describe('Collaboration Collision Detection', () => {
                 previousModifiedOn: '2026-12-15T12:03:00.000Z',
             })
             expect(conflict.affectedUids.sort()).toEqual(['bob', 'charlie'])
-            expect(events.map(e => e.type)).toEqual(['documentSaved', 'conflict'])
+            expect(events.map(e => e.type)).toEqual(['documentSaved'])
         })
 
         test('flags rapid_succession only within 1 minute for blind saves and respects skipVersionChecks for patchDocument', async () => {
@@ -347,7 +344,11 @@ describe('Collaboration Collision Detection', () => {
                 affectedUids: ['editor'],
             })
 
-            expect(events.filter(e => e.type === 'conflict')).toHaveLength(3)
+            expect(events.map(e => e.type)).toEqual([
+                'stateChanged',
+                'stateChanged',
+                'stateChanged',
+            ])
         })
     })
 })

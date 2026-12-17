@@ -1,21 +1,15 @@
 import assert from 'assert'
 import createError from 'http-errors'
-import {
-    canAcknowledgeModelConflicts,
-    privilegesForModelAndWorkflowNode,
-} from '../auth/utilities'
+import { privilegesForModelAndWorkflowNode } from '../auth/utilities'
 import type { ErrorData } from '../declarations'
 import { getDocumentsDb } from '../documents/db'
 import log from '../lib/log'
 import { getModelWithWorkflow } from '../models/service'
-import { getConflictsDb, getPresenceDb } from './db'
+import { getPresenceDb } from './db'
 import type {
     CollaboratorPresence,
-    DocumentConflict,
-    DocumentKey,
     ModelKey,
     PresenceKey,
-    ResolveDocumentConflictInput,
     UpdatePresenceInput,
 } from './types'
 
@@ -98,24 +92,6 @@ export async function updateDocumentPresence({
     }
 }
 
-export async function getDocumentPresence({
-    modelName,
-    documentTitle,
-}: DocumentKey): Promise<ErrorData<CollaboratorPresence[]>> {
-    try {
-        const presenceDb = await getPresenceDb()
-
-        return [
-            null,
-            await presenceDb.getDocumentPresence({ modelName, documentTitle }),
-        ]
-    } catch (error) {
-        log.error(error)
-
-        return [error, null]
-    }
-}
-
 export async function getModelPresence({
     modelName,
 }: ModelKey): Promise<ErrorData<CollaboratorPresence[]>> {
@@ -170,98 +146,6 @@ export async function removeDocumentPresence({
             null,
             await presenceDb.getDocumentPresence({ modelName, documentTitle }),
         ]
-    } catch (error) {
-        log.error(error)
-
-        return [error, null]
-    }
-}
-
-export async function getUnresolvedDocumentConflicts({
-    modelName,
-    documentTitle,
-}: DocumentKey): Promise<ErrorData<DocumentConflict[]>> {
-    try {
-        const conflictsDb = await getConflictsDb()
-
-        return [
-            null,
-            await conflictsDb.getUnresolvedDocumentConflicts({
-                modelName,
-                documentTitle,
-            }),
-        ]
-    } catch (error) {
-        log.error(error)
-
-        return [error, null]
-    }
-}
-
-export async function getUnresolvedModelConflicts({
-    modelName,
-}: ModelKey): Promise<ErrorData<DocumentConflict[]>> {
-    try {
-        const conflictsDb = await getConflictsDb()
-
-        return [
-            null,
-            await conflictsDb.getUnresolvedModelConflicts({
-                modelName,
-            }),
-        ]
-    } catch (error) {
-        log.error(error)
-
-        return [error, null]
-    }
-}
-
-/**
- * Marks a conflict as acknowledged by an authorized user with write or workflow
- * permissions on the conflict's model and returns the updated record.
- */
-export async function resolveDocumentConflict({
-    conflictId,
-    user,
-}: ResolveDocumentConflictInput): Promise<ErrorData<DocumentConflict>> {
-    try {
-        assert(user?.uid, new createError.Unauthorized())
-
-        const conflictsDb = await getConflictsDb()
-        const existingConflict = await conflictsDb.getConflictById(conflictId)
-
-        assert(
-            existingConflict,
-            new createError.NotFound(`Conflict not found: ${conflictId}`)
-        )
-
-        const [modelError, modelWithWorkflow] = await getModelWithWorkflow(
-            existingConflict.modelName
-        )
-
-        if (modelError) {
-            throw modelError
-        }
-
-        assert(
-            canAcknowledgeModelConflicts(user, modelWithWorkflow),
-            new createError.Forbidden(
-                `User is not authorized to acknowledge conflicts for model ${existingConflict.modelName}`
-            )
-        )
-
-        const resolved = await conflictsDb.resolveConflict({
-            conflictId,
-            resolvedBy: user.uid,
-        })
-
-        assert(
-            resolved,
-            new createError.NotFound(`Conflict not found: ${conflictId}`)
-        )
-
-        return [null, resolved]
     } catch (error) {
         log.error(error)
 

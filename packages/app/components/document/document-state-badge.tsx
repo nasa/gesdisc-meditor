@@ -36,8 +36,6 @@ const DocumentStateBadge = ({
     modelName = null, // required if showPublicationStatus is true
     version = null,
     showPublicationStatus = false,
-    labelSuffix = '',
-    variant = '',
 }) => {
     const badgeRef = useRef(null)
     const refreshStatusTimer = useRef(null)
@@ -142,17 +140,8 @@ const DocumentStateBadge = ({
                 }
                 onMouseLeave={() => setShowPublicationStatusOverlay(false)}
             >
-                <StateBadge variant={variant}>
-                    <span className={styles.labelSegment}>
-                        {document?.state}
-                        {labelSuffix ? ':' : ''}
-                    </span>
-                    {labelSuffix && (
-                        <>
-                            {' '}
-                            <span className={styles.labelSegment}>{labelSuffix}</span>
-                        </>
-                    )}
+                <StateBadge>
+                    {document?.state}
 
                     {canShowPublicationStatus && (
                         <Badge

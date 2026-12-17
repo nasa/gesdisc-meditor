@@ -24,8 +24,6 @@ const FormActions = ({
     onDelete = null,
     CustomActions = null,
     TrailingContent = null,
-    saveLabel = 'Save',
-    saveVariant = 'secondary',
     allowValidationErrors = false,
     largeModel = false,
     onDirtyChange = (_isDirty: boolean) => {},
@@ -142,8 +140,17 @@ const FormActions = ({
             }
         }
 
+        const saveResult = await onSave(formData)
+
+        // Allow `onSave` to intercept (for example, opening the conflict diff modal)
+        // without clearing dirty state or leaving the save spinner stuck.
+        if (saveResult === false) {
+            setIsSaving(false)
+            return
+        }
+
         setIsDirty(false)
-        onSave(formData)
+        setIsSaving(false)
     }
 
     function handleStateUpdate(target) {
@@ -211,20 +218,20 @@ const FormActions = ({
                 {canSave && (
                     <Button
                         className={styles.button}
-                        variant={saveVariant}
+                        variant="secondary"
                         onClick={async () => {
                             setIsSaving(true)
 
                             await handleSave(largeModel)
                         }}
                     >
-                        {saveLabel}
+                        Save
                         {isSaving && (
                             <Spinner
                                 animation="border"
                                 role="status"
                                 size="sm"
-                                variant={saveVariant === 'warning' ? 'dark' : 'light'}
+                                variant="light"
                                 className="ml-2"
                             >
                                 <span className="sr-only">Saving&hellip;</span>

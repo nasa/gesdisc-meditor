@@ -36,3 +36,61 @@
 .buttonContainer {
     margin-left: 20px;
 }
+
+.diffPaneHeader {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    white-space: normal;
+}
+
+.unifiedPaneHeader {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 24px;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    white-space: normal;
+}
+
+.unifiedHeaderGroup {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+@media (max-width: 768px) {
+    .unifiedPaneHeader {
+        grid-template-columns: 1fr;
+    }
+}
+
+.theirsBadge,
+.yoursBadge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+    font-size: 0.85rem;
+}
+
+.theirsBadge {
+    background-color: #ffeef0;
+    border: 1px solid #f5c6cb;
+    color: #86181d;
+}
+
+.yoursBadge {
+    background-color: #e6ffed;
+    border: 1px solid #b7ebc6;
+    color: #176f2c;
+}

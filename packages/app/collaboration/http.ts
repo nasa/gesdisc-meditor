@@ -1,7 +1,7 @@
 import createError from 'http-errors'
 import type { APIError, ErrorData } from '../declarations'
 import type { DocumentHistory } from '../documents/types'
-import type { CollaboratorPresence, DocumentConflict, DocumentKey } from './types'
+import type { CollaboratorPresence, DocumentKey } from './types'
 
 type FetchLaterInit = RequestInit & {
     activateAfter?: number
@@ -40,12 +40,6 @@ export function getCollaborationPresenceUrl(key: DocumentKey): string {
     return `${encodeDocumentPath(key)}/presence`
 }
 
-export function getResolveConflictUrl(conflictId: string): string {
-    return `/meditor/api/collaboration/conflicts/${encodeURIComponent(
-        conflictId
-    )}/resolve`
-}
-
 export function getModelCollaborationUrl(modelName: string): string {
     return `/meditor/api/collaboration/models/${encodeURIComponent(modelName)}`
 }
@@ -76,35 +70,13 @@ export async function postDocumentPresence({
     }
 }
 
-export async function resolveConflictById(
-    conflictId: string
-): Promise<ErrorData<DocumentConflict>> {
-    try {
-        const response = await fetch(getResolveConflictUrl(conflictId), {
-            method: 'POST',
-        })
-
-        if (!response.ok) {
-            throw await getApiError(response)
-        }
-
-        const conflict: DocumentConflict = await response.json()
-        return [null, conflict]
-    } catch (error) {
-        return [error, null]
-    }
-}
-
-export const POSSIBLE_COLLISION_FILTER = 'collaboration:possible-collision'
-
 export type ModelCollaborationSummary = {
     presence: CollaboratorPresence[]
-    conflicts: DocumentConflict[]
 }
 
 /**
- * Fetches active presence sessions and unresolved conflicts across all documents
- * in a model in one round-trip (powers the model document list view).
+ * Fetches active presence sessions across all documents in a model in one
+ * round-trip (powers the model document list view).
  */
 export async function fetchModelCollaborationSummary(
     modelName: string

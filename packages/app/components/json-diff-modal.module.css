@@ -1,0 +1,111 @@
+.dialog {
+    width: min(1200px, 95vw);
+    max-height: 90vh;
+    padding: 0;
+    border: 1px solid #cfd8dc;
+    border-radius: 8px;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.25);
+    background: #fff;
+}
+
+/* Scope layout display to [open] so the closed dialog stays hidden by the UA stylesheet */
+.dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+/* Prevent scroll chaining from the modal or backdrop onto the page behind it */
+.dialog:modal {
+    overscroll-behavior: contain;
+}
+
+.dialog::backdrop {
+    background: rgba(15, 23, 42, 0.45);
+    overflow: hidden;
+    overscroll-behavior: contain;
+}
+
+.header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 20px;
+    border-bottom: 1px solid #e0e0e0;
+}
+
+.title {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 600;
+    color: #212529;
+}
+
+.closeButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid #cfd8dc;
+    border-radius: 4px;
+    background: #fff;
+    color: #37474f;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.closeButton:hover {
+    background: #f5f5f5;
+}
+
+.body {
+    flex: 1 1 auto;
+    overflow: auto;
+    padding: 0 20px 16px;
+}
+
+.bodyInner {
+    padding-top: 16px;
+}
+
+.actionColumn {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+.actionHint {
+    font-size: 0.75rem;
+    line-height: 1.3;
+    color: #5f6b76;
+    text-align: right;
+    max-width: 260px;
+}
+
+.footer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 20px;
+    border-top: 1px solid #e0e0e0;
+    background: #fafafa;
+}
+
+.footerButtons {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.conflictFooterButtons {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    flex-wrap: wrap;
+}

@@ -19,7 +19,10 @@ const JsonDiffViewer = ({
     onVersionSelected,
     unsavedDocument = null,
     compareWithUnsaved = false,
-    onClose = null,
+    latestServerDocument = null,
+    hideHeader = false,
+    leftTitleAction = null,
+    rightTitleAction = null,
 }) => {
     const [currentDocument, setCurrentDocument] =
         useState<LegacyDocumentWithMetadata>(null)
@@ -29,6 +32,11 @@ const JsonDiffViewer = ({
         let cancelled = false
 
         if (compareWithUnsaved) {
+            if (latestServerDocument) {
+                setOldDocument(adaptDocumentToLegacyDocument(latestServerDocument))
+                return
+            }
+
             fetchDocument(documentTitle, modelName)
                 .then(([latestError, latestDoc]) => {
                     if (cancelled || latestError || !latestDoc) {
@@ -63,7 +71,14 @@ const JsonDiffViewer = ({
         return () => {
             cancelled = true
         }
-    }, [documentTitle, oldVersion, currentVersion, modelName, compareWithUnsaved])
+    }, [
+        documentTitle,
+        oldVersion,
+        currentVersion,
+        modelName,
+        compareWithUnsaved,
+        latestServerDocument,
+    ])
 
     function determineDisabled(versionOption, index) {
         const currentVersionIndex = history
@@ -126,13 +141,64 @@ const JsonDiffViewer = ({
         ? JSON.stringify(unsavedDocument?.doc ?? {}, cleanDocument, 4)
         : JSON.stringify(currentDocument, cleanDocument, 4)
 
+    const theirsBadge = (
+        <span className={styles.theirsBadge}>− Theirs — Latest Saved</span>
+    )
+    const yoursBadge = (
+        <span className={styles.yoursBadge}>+ Yours — Current Edits</span>
+    )
+
+    // react-diff-viewer-continued only renders `leftTitle` in unified mode (ignoring `rightTitle`),
+    // so combine both color-coded labels and their colocated actions when `splitView` is off.
+    const leftTitle = compareWithUnsaved ? (
+        splitView ? (
+            <div className={styles.diffPaneHeader}>
+                {theirsBadge}
+                {leftTitleAction}
+            </div>
+        ) : (
+            <div className={styles.unifiedPaneHeader}>
+                <div className={styles.unifiedHeaderGroup}>
+                    {theirsBadge}
+                    {leftTitleAction}
+                </div>
+                <div className={styles.unifiedHeaderGroup}>
+                    {yoursBadge}
+                    {rightTitleAction}
+                </div>
+            </div>
+        )
+    ) : undefined
+
+    const rightTitle =
+        compareWithUnsaved && splitView ? (
+            <div className={styles.diffPaneHeader}>
+                {yoursBadge}
+                {rightTitleAction}
+            </div>
+        ) : undefined
+
+    const diffStyles = compareWithUnsaved
+        ? {
+              titleBlock: {
+                  position: 'sticky' as const,
+                  top: 0,
+                  zIndex: 2,
+                  background: '#f8f9fa',
+                  boxShadow: 'inset 0 -1px 0 #dee2e6',
+              },
+          }
+        : undefined
+
     return (
         <>
-            <h4 className={styles.jsonDiffHeader}>
-                {compareWithUnsaved
-                    ? 'Compare Latest Saved Version with Your Current Edits'
-                    : 'JSON Diff Viewer'}
-            </h4>
+            {!hideHeader && (
+                <h4 className={styles.jsonDiffHeader}>
+                    {compareWithUnsaved
+                        ? 'Compare Latest Saved Version with Your Current Edits'
+                        : 'JSON Diff Viewer'}
+                </h4>
+            )}
             <div className={styles.jsonToolBar}>
                 <Row>
                     <Col>
@@ -192,15 +258,6 @@ const JsonDiffViewer = ({
                                     ? 'Unified diff view'
                                     : 'Side-by-side diff view'}
                             </Button>
-                            {onClose && (
-                                <Button
-                                    variant="outline-secondary"
-                                    className="ml-2"
-                                    onClick={onClose}
-                                >
-                                    Close Diff
-                                </Button>
-                            )}
                         </div>
                     </Col>
                 </Row>
@@ -208,12 +265,9 @@ const JsonDiffViewer = ({
             <ReactDiffViewer
                 oldValue={leftValue}
                 newValue={rightValue}
-                leftTitle={
-                    compareWithUnsaved ? 'Latest Saved Version (Server)' : undefined
-                }
-                rightTitle={
-                    compareWithUnsaved ? 'Your Current Editor State' : undefined
-                }
+                leftTitle={leftTitle}
+                rightTitle={rightTitle}
+                styles={diffStyles}
                 splitView={splitView}
                 showDiffOnly={false}
             />
@@ -230,7 +284,10 @@ JsonDiffViewer.propTypes = {
     onVersionSelected: PropTypes.func,
     unsavedDocument: PropTypes.object,
     compareWithUnsaved: PropTypes.bool,
-    onClose: PropTypes.func,
+    latestServerDocument: PropTypes.object,
+    hideHeader: PropTypes.bool,
+    leftTitleAction: PropTypes.node,
+    rightTitleAction: PropTypes.node,
 }
 
 export default JsonDiffViewer

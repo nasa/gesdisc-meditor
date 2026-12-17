@@ -90,12 +90,9 @@ describe('Document Service Collaboration Hooks', () => {
             const v2ModifiedOn = v2.insertedDocument['x-meditor'].modifiedOn
 
             const conflictsDb = await getConflictsDb()
-            expect(
-                await conflictsDb.getUnresolvedDocumentConflicts({
-                    modelName: 'Alerts',
-                    documentTitle: 'Hook Test Alert',
-                })
-            ).toHaveLength(0)
+            expect(await conflictsDb.getPendingNotificationConflicts()).toHaveLength(
+                0
+            )
 
             // 3. Alice saves v3 using stale v1ModifiedOn -> save STILL succeeds, conflict recorded
             const [v3Err] = await createDocument(
@@ -108,10 +105,7 @@ describe('Document Service Collaboration Hooks', () => {
             )
             expect(v3Err).toBeNull()
 
-            const conflicts = await conflictsDb.getUnresolvedDocumentConflicts({
-                modelName: 'Alerts',
-                documentTitle: 'Hook Test Alert',
-            })
+            const conflicts = await conflictsDb.getPendingNotificationConflicts()
             expect(conflicts).toHaveLength(1)
             expect(conflicts[0]).toMatchObject({
                 trigger: 'stale_base',
@@ -130,7 +124,6 @@ describe('Document Service Collaboration Hooks', () => {
                 'documentSaved',
                 'documentSaved',
                 'documentSaved',
-                'conflict',
             ])
         } finally {
             unsubscribe()
@@ -151,12 +144,7 @@ describe('Document Service Collaboration Hooks', () => {
         expect(cleanPatchErr).toBeNull()
 
         const conflictsDb = await getConflictsDb()
-        expect(
-            await conflictsDb.getUnresolvedDocumentConflicts({
-                modelName: 'Alerts',
-                documentTitle: 'Hook Test Alert',
-            })
-        ).toHaveLength(0)
+        expect(await conflictsDb.getPendingNotificationConflicts()).toHaveLength(0)
 
         // Now Bob is actively editing in the UI -> patch flags active_editor
         const presenceDb = await getPresenceDb()
@@ -177,10 +165,7 @@ describe('Document Service Collaboration Hooks', () => {
         )
         expect(collidingPatchErr).toBeNull()
 
-        const conflicts = await conflictsDb.getUnresolvedDocumentConflicts({
-            modelName: 'Alerts',
-            documentTitle: 'Hook Test Alert',
-        })
+        const conflicts = await conflictsDb.getPendingNotificationConflicts()
         expect(conflicts).toHaveLength(1)
         expect(conflicts[0]).toMatchObject({
             trigger: 'active_editor',
@@ -206,12 +191,7 @@ describe('Document Service Collaboration Hooks', () => {
         expect(publishErr).toBeNull()
 
         const conflictsDb = await getConflictsDb()
-        expect(
-            await conflictsDb.getUnresolvedDocumentConflicts({
-                modelName: 'Alerts',
-                documentTitle: 'Hook Test Alert',
-            })
-        ).toHaveLength(0)
+        expect(await conflictsDb.getPendingNotificationConflicts()).toHaveLength(0)
 
         // Alice immediately transitions Published -> Hidden within 1m of Bob's transition -> racing_state_change
         const [raceErr] = await changeDocumentState(
@@ -223,10 +203,7 @@ describe('Document Service Collaboration Hooks', () => {
         )
         expect(raceErr).toBeNull()
 
-        let conflicts = await conflictsDb.getUnresolvedDocumentConflicts({
-            modelName: 'Alerts',
-            documentTitle: 'Hook Test Alert',
-        })
+        let conflicts = await conflictsDb.getPendingNotificationConflicts()
         expect(conflicts).toHaveLength(1)
         expect(conflicts[0]).toMatchObject({
             trigger: 'racing_state_change',
@@ -258,16 +235,83 @@ describe('Document Service Collaboration Hooks', () => {
         )
         expect(staleTransitionErr).toBeNull()
 
-        conflicts = await conflictsDb.getUnresolvedDocumentConflicts({
-            modelName: 'Alerts',
-            documentTitle: 'Hook Test Alert',
-        })
+        conflicts = await conflictsDb.getPendingNotificationConflicts()
         expect(conflicts).toHaveLength(2)
-        expect(conflicts[0]).toMatchObject({
+        expect(conflicts[1]).toMatchObject({
             trigger: 'stale_base',
             actorUid: 'bob',
             affectedUids: ['alice'],
             previousModifiedOn: v1ModifiedOn,
         })
+    })
+
+    test('skips conflicts and flags isNoOp when content and workflow state are unchanged, but flags conflicts when saving resets a Published document to Draft', async () => {
+        const events: CollaborationEvent[] = []
+        const unsubscribe = getCollaborationHub().subscribe({
+            modelName: 'Alerts',
+            documentTitle: 'Hook Test Alert',
+            listener: event => events.push(event),
+        })
+
+        try {
+            // Alice creates v1 (Draft)
+            const [v1Err] = await createDocument(makeAlert(), 'Alerts', alice)
+            expect(v1Err).toBeNull()
+
+            // Bob re-posts identical body content (different key order, no modifiedOn) in Draft -> true no-op
+            const makeReorderedAlert = () => ({
+                body: '<p>Initial body</p>',
+                severity: 'normal',
+                expiration: '2026-12-31T00:00:00.000Z',
+                start: '2026-12-16T00:00:00.000Z',
+                title: 'Hook Test Alert',
+                'x-meditor': { model: 'Alerts' },
+            })
+            const [noopErr] = await createDocument(
+                makeReorderedAlert(),
+                'Alerts',
+                bob
+            )
+            expect(noopErr).toBeNull()
+
+            const conflictsDb = await getConflictsDb()
+            expect(await conflictsDb.getPendingNotificationConflicts()).toHaveLength(
+                0
+            )
+
+            const noopEvent = events[events.length - 1]
+            expect(noopEvent).toMatchObject({
+                type: 'documentSaved',
+                data: { actorUid: 'bob', isNoOp: true },
+            })
+
+            // Alice publishes the document (Draft -> Published)
+            const [publishErr] = await changeDocumentState(
+                'Hook Test Alert',
+                'Alerts',
+                'Published',
+                alice,
+                { disableEmailNotifications: true, disableQueuePublication: true }
+            )
+            expect(publishErr).toBeNull()
+
+            // Bob re-posts identical body content on top of Published -> resets state to Draft, NOT a no-op!
+            const [demoteErr] = await createDocument(
+                makeReorderedAlert(),
+                'Alerts',
+                bob
+            )
+            expect(demoteErr).toBeNull()
+
+            const conflicts = await conflictsDb.getPendingNotificationConflicts()
+            expect(conflicts).toHaveLength(1)
+            expect(conflicts[0]).toMatchObject({
+                trigger: 'rapid_succession',
+                actorUid: 'bob',
+                affectedUids: ['alice'],
+            })
+        } finally {
+            unsubscribe()
+        }
     })
 })

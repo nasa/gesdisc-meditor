@@ -230,6 +230,7 @@ export async function handleDocumentSaved({
     incomingModifiedOn,
     previousVersion,
     skipVersionChecks = false,
+    isNoOp = false,
     hub = getCollaborationHub(),
 }: HandleDocumentSavedInput): Promise<DocumentConflict | null> {
     try {
@@ -246,9 +247,16 @@ export async function handleDocumentSaved({
                     modifiedOn: documentModifiedOn,
                     modelName,
                     documentTitle,
+                    ...(isNoOp && { isNoOp: true }),
                 },
             },
         })
+
+        // A save whose body content and resulting workflow state are identical to
+        // the previous latest revision cannot overwrite another user's changes.
+        if (isNoOp) {
+            return null
+        }
 
         const concurrentEditors = await findConcurrentEditors({
             actorUid,
@@ -270,7 +278,7 @@ export async function handleDocumentSaved({
         }
 
         const conflictsDb = await getConflictsDb()
-        const conflict = await conflictsDb.recordConflict({
+        return await conflictsDb.recordConflict({
             modelName,
             documentTitle,
             documentModifiedOn,
@@ -279,14 +287,6 @@ export async function handleDocumentSaved({
             actorUid,
             affectedUids: detected.affectedUids,
         })
-
-        hub.publish({
-            modelName,
-            documentTitle,
-            event: { type: 'conflict', data: { conflict } },
-        })
-
-        return conflict
     } catch (error) {
         log.error(error)
 
@@ -352,7 +352,7 @@ export async function handleDocumentStateChanged({
         }
 
         const conflictsDb = await getConflictsDb()
-        const conflict = await conflictsDb.recordConflict({
+        return await conflictsDb.recordConflict({
             modelName,
             documentTitle,
             documentModifiedOn,
@@ -361,14 +361,6 @@ export async function handleDocumentStateChanged({
             actorUid,
             affectedUids: detected.affectedUids,
         })
-
-        hub.publish({
-            modelName,
-            documentTitle,
-            event: { type: 'conflict', data: { conflict } },
-        })
-
-        return conflict
     } catch (error) {
         log.error(error)
 

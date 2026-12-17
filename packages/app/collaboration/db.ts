@@ -14,7 +14,6 @@ import type {
     MarkRecipientNotifiedInput,
     ModelKey,
     PresenceKey,
-    ResolveConflictInput,
     UserModelActivity,
     UserModelActivityRecord,
 } from './types'
@@ -119,13 +118,18 @@ export async function getActivityDb() {
  *
  * External context & invariants:
  * - Stored independently of mEditor's immutable document collections (never under `x-meditor`) so
- *   recording or resolving a conflict does not create extra document versions, clutter diffs,
- *   carry over on GET -> POST round-trips, or trigger downstream subscribers (CMR, Cumulus, UUI).
- * - Unlike `collaboration-presence`, conflict records do not expire via TTL; they remain persisted
- *   for editor warning banners, model-list indicators, digest delivery, and post-incident auditing.
+ *   recording a conflict does not create extra document versions, clutter diffs, carry over on
+ *   GET -> POST round-trips, or trigger downstream subscribers (CMR, Cumulus, UUI).
+ * - Automatically expires 30 days after `notifiedAt` is stamped via a MongoDB TTL index. Because
+ *   MongoDB TTL indexes skip documents whose indexed field is `null`, pending conflicts never
+ *   expire prematurely before digest emails are sent.
  */
 class ConflictsDb {
     #COLLECTION = 'collaboration-conflicts'
+    // Keep notified conflicts for 30 days for post-incident debugging while keeping collection size bounded.
+    // Note: Changing this value after the TTL index exists in an environment will trigger
+    // MongoDB's `IndexOptionsConflict` (code 85); use `collMod` or drop/recreate the index first.
+    #TTL_SECONDS = 60 * 60 * 24 * 30 // 30 days
     #db: Db
     #initPromise?: Promise<void>
 
@@ -162,75 +166,10 @@ class ConflictsDb {
             createdAt: new Date(),
             notifiedAt: null,
             pendingRecipients: Array.from(uniqueRecipients),
-            resolvedAt: null,
-            resolvedBy: null,
         }
         const { insertedId } = await this.#collection().insertOne(record)
 
         return makeSafeObjectIDs({ ...record, _id: insertedId })
-    }
-
-    async getUnresolvedDocumentConflicts({
-        modelName,
-        documentTitle,
-    }: DocumentKey): Promise<DocumentConflict[]> {
-        const unresolvedConflicts = await this.#collection()
-            .find({ modelName, documentTitle, resolvedAt: null })
-            .sort({ createdAt: -1 })
-            .toArray()
-
-        return makeSafeObjectIDs(unresolvedConflicts)
-    }
-
-    async getUnresolvedModelConflicts({
-        modelName,
-    }: ModelKey): Promise<DocumentConflict[]> {
-        const unresolvedConflicts = await this.#collection()
-            .find({ modelName, resolvedAt: null })
-            .sort({ createdAt: -1 })
-            .toArray()
-
-        return makeSafeObjectIDs(unresolvedConflicts)
-    }
-
-    async getConflictById(conflictId: string): Promise<DocumentConflict | null> {
-        if (!ObjectId.isValid(conflictId)) {
-            return null
-        }
-
-        const record = await this.#collection().findOne({
-            _id: new ObjectId(conflictId),
-        })
-
-        return record ? makeSafeObjectIDs(record) : null
-    }
-
-    /**
-     * Marks a conflict as reviewed so it no longer surfaces in editor banners or list badges,
-     * returning the resolved record (or `null` if the ID is invalid or does not exist).
-     *
-     * Filtering on `resolvedAt: null` makes resolution idempotent: if two curators dismiss the
-     * same banner concurrently, the fallback `findOne` returns the existing record with the
-     * original resolver and timestamp intact.
-     */
-    async resolveConflict({
-        conflictId,
-        resolvedBy,
-    }: ResolveConflictInput): Promise<DocumentConflict | null> {
-        if (!ObjectId.isValid(conflictId)) {
-            return null
-        }
-
-        const _id = new ObjectId(conflictId)
-        const { value } = await this.#collection().findOneAndUpdate(
-            { _id, resolvedAt: null },
-            { $set: { resolvedAt: new Date(), resolvedBy } },
-            { returnDocument: 'after' }
-        )
-
-        const resolved = value ?? (await this.#collection().findOne({ _id }))
-
-        return resolved ? makeSafeObjectIDs(resolved) : null
     }
 
     /**
@@ -287,10 +226,10 @@ class ConflictsDb {
         // Single `createIndexes` command is idempotent, auto-creates the collection if missing,
         // and avoids concurrent implicit-collection creation races on MongoDB 4.1.4.
         await this.#collection().createIndexes([
-            // unresolved reads for model list & document editor, newest-first
-            { key: { modelName: 1, resolvedAt: 1, createdAt: -1 } },
-            // digest sweep for `notifiedAt: null`, oldest-first
+            // digest check for `notifiedAt: null`, oldest-first
             { key: { notifiedAt: 1, createdAt: 1 } },
+            // background cleanup 30 days after `notifiedAt` becomes a BSON Date (skips `notifiedAt: null`)
+            { key: { notifiedAt: 1 }, expireAfterSeconds: this.#TTL_SECONDS },
         ])
     }
 }
