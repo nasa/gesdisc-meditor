@@ -88,19 +88,32 @@ function isEmailNotificationsDisabled(): boolean {
  * document title is pre-encoded to `DOUBLE_ENCODED_SLASH` before `encodeURIComponent`
  * so email clients and Next.js routing preserve the original title.
  */
-function buildMeditorUrl(pathSegments: string[] = []): string {
+function escapeHtml(value: string): string {
+    return value
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+}
+
+function buildMeditorUrl(
+    pathSegments: string[] = [],
+    queryParams?: Record<string, string>
+): string {
     const baseUrl = `${process.env.APP_URL || 'http://localhost'}/meditor`
-
-    if (!pathSegments.length) {
-        return baseUrl
-    }
-
     const encodedPath = pathSegments
         .map(segment => segment.replace(/\//g, DOUBLE_ENCODED_SLASH))
         .map(segment => encodeURIComponent(segment))
         .join('/')
+    const url = encodedPath ? `${baseUrl}/${encodedPath}` : baseUrl
 
-    return `${baseUrl}/${encodedPath}`
+    if (!queryParams) {
+        return url
+    }
+
+    const search = new URLSearchParams(queryParams).toString()
+    return search ? `${url}?${search}` : url
 }
 
 /**
@@ -215,11 +228,11 @@ async function isGroupReadyToNotify({
 /**
  * Builds one consolidated `EmailMessage` for `packages/notifier`.
  *
- * `packages/notifier` unconditionally reads `link.url` and `link.label` to
- * append a footer (`See <a href="...">...</a> for more details.`) and passes
- * `body` directly to both plain-text SMTP and HTML SES. To keep the payload
- * uniform and model-agnostic, direct links to each affected document live in
- * `body` while the required `link` footer points to mEditor's base URL.
+ * `packages/notifier` sends `body` as the plain-text part and `htmlBody` (falling
+ * back to `body` for legacy messages) as the HTML part before appending the
+ * mandatory `link` footer. Providing both gives plain-text clients readable
+ * lines and HTML/SES clients a semantic bulleted list with clickable links
+ * directly into each conflict's diff review (`?reviewConflict=<id>`).
  */
 function buildDigestEmail({
     formattedRecipient,
@@ -236,28 +249,51 @@ function buildDigestEmail({
         .map(conflict => conflict.documentTitle)
         .filter(onlyUnique)
 
-    const summaryLines = conflicts.map(conflict => {
-        const triggerReason = TRIGGER_DESCRIPTIONS[conflict.trigger]
-        const documentUrl = buildMeditorUrl([
-            conflict.modelName,
-            conflict.documentTitle,
-        ])
-        return `- ${conflict.documentTitle} (${conflict.actorUid} ${triggerReason}): ${documentUrl}`
-    })
+    const intro = `mEditor detected possible concurrent edits on ${uniqueTitles.length} ${modelName} document(s) you recently worked on:`
+    const closing =
+        'Please review the latest version(s) in mEditor and acknowledge the warning in the History panel once reconciled.'
+
+    const items = conflicts.map(conflict => ({
+        title: conflict.documentTitle,
+        actorUid: conflict.actorUid,
+        triggerReason: TRIGGER_DESCRIPTIONS[conflict.trigger],
+        url: buildMeditorUrl([conflict.modelName, conflict.documentTitle], {
+            reviewConflict: conflict._id,
+        }),
+    }))
 
     const body = [
-        `mEditor detected possible concurrent edits on ${uniqueTitles.length} ${modelName} document(s) you recently worked on:`,
+        intro,
         '',
-        ...summaryLines,
+        ...items.map(
+            item =>
+                `- ${item.title} (${item.actorUid} ${item.triggerReason}): ${item.url}`
+        ),
         '',
-        'Please review the latest version(s) in mEditor and resolve the conflict banner once reconciled.',
+        closing,
     ].join('\n')
+
+    const htmlItems = items
+        .map(
+            item =>
+                `<li><a href="${escapeHtml(item.url)}">${escapeHtml(
+                    item.title
+                )}</a> (${escapeHtml(item.actorUid)} ${escapeHtml(
+                    item.triggerReason
+                )})</li>`
+        )
+        .join('')
+
+    const htmlBody = `<p>${escapeHtml(intro)}</p><ul>${htmlItems}</ul><p>${escapeHtml(
+        closing
+    )}</p>`
 
     return {
         to: [formattedRecipient],
         cc: [],
         subject: `Possible concurrent edits on ${modelName} (${uniqueTitles.length})`,
         body,
+        htmlBody,
         link: {
             label: 'mEditor',
             url: buildMeditorUrl(),
@@ -368,6 +404,7 @@ export async function processPendingConflictDigests(
                 log.info(
                     `DISABLE_EMAIL_NOTIFICATIONS is true; skipping collaboration digest email to ${formattedRecipient} (${emailMessage.subject})`
                 )
+                log.debug(emailMessage)
             } else {
                 await publishEmail(notificationsChannel, emailMessage)
             }
