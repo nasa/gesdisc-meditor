@@ -388,9 +388,18 @@ const EditDocumentPage = ({
     }
 
     function toggleJsonDiffer() {
+        if (toggleJSON) {
+            if (compareWithUnsaved) {
+                closeUnsavedComparison()
+            } else {
+                setToggleJSON(false)
+            }
+            return
+        }
+
         setCompareWithUnsaved(false)
         getOldAndNewVersion(history?.[0]?.modifiedOn)
-        setToggleJSON(prev => (compareWithUnsaved ? true : !prev))
+        setToggleJSON(true)
     }
 
     function closeUnsavedComparison() {
