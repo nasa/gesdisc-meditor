@@ -18,7 +18,21 @@ When another user who can edit or change the [workflow state](/user-guide/workfl
 Hover over an avatar to see the user's name and whether they are viewing or editing:
 
 -   A **gray avatar** ("Viewing") means the user can edit or change the document's workflow state and currently has it open without unsaved edits.
+
+    <div style={{ maxWidth: '480px', marginBlockStart: '-1em' }}>
+
+    ![Viewing Avatar](/images/user-guide/collaboration__avatars--view.png)
+
+    </div>
+
 -   An **amber avatar with an orange dot** ("Actively editing") means the user has edit permissions and currently has unsaved changes in the form.
+
+    <div style={{ maxWidth: '480px', marginBlockStart: '-1em' }}>
+
+    ![Editing Avatar](/images/user-guide/collaboration__avatars--edit.png)
+
+    </div>
+
 -   If more than four other users have the document open, active editors are listed first and a **"+N"** badge shows the remaining names in its tooltip.
 
 You will only see avatars for other users, not yourself, and users with view-only access do not appear as avatars. An avatar disappears shortly after a user closes or navigates away from the document.
@@ -26,6 +40,12 @@ You will only see avatars for other users, not yourself, and users with view-onl
 ### Live Update Warnings While Editing
 
 If you have permission to edit a document or change its [workflow state](/user-guide/workflows-and-roles), and someone else saves a newer version or changes its state while you have it open, mEditor displays a warning notification near the top of the page. The [History](/user-guide/versions-and-history) panel also refreshes in the background so you can see the new version right away.
+
+<div style={{ maxWidth: '480px', margin: 'auto' }}>
+
+![Warning Notification](/images/user-guide/collaboration__popover-warning.png)
+
+</div>
 
 Your unsaved form edits are not cleared when this warning appears. You can keep working and compare changes when you save, or refresh the page to load the latest version (which will discard any unsaved edits).
 
@@ -46,6 +66,8 @@ From this dialog, you have three choices:
 1. Click **"Use Theirs"** above the server version to load the latest saved version into your editor. This will permanently discard your unsaved edits, and mEditor will ask you to confirm before proceeding.
 1. Click **"Use Yours"** above your edits to save your version as the newest revision. The other user's version is not erased and can still be viewed or restored from the [History](/user-guide/versions-and-history) panel.
 
+![Diff Viewer](/images/user-guide/collaboration__diff-viewer.png)
+
 NOTE: You can open this same comparison dialog at any time, even when there is no conflict, by clicking the "Compare Document Versions" button at the top of the edit form or "Show JSON Diff" in the [History](/user-guide/versions-and-history) panel.
 
 ### Concurrent-Edit Summary Emails
@@ -61,3 +83,108 @@ If you receive a concurrent-edit email:
 1. Click the document link in the email to open the latest version in mEditor.
 1. Open the "History" panel and click "Show JSON Diff" to compare recent versions.
 1. If changes were overwritten, restore or combine them from History and click "Save".
+
+#### Example Summary Email
+
+Here is an example of the consolidated email a user might receive after a batch script updates three Collection Metadata documents that had overlapping edits:
+
+<figure style={{ margin: '1rem 0' }}>
+    <div
+        role="region"
+        aria-label="Example concurrent-edit summary email"
+        style={{
+            border: '1px solid #d0d7de',
+            borderRadius: '6px',
+            overflow: 'hidden',
+            backgroundColor: '#ffffff',
+            color: '#212529',
+            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.08)',
+        }}
+    >
+        <div
+            style={{
+                backgroundColor: '#f6f8fa',
+                borderBottom: '1px solid #d0d7de',
+                padding: '12px 16px',
+                fontSize: '0.875rem',
+                lineHeight: 1.6,
+            }}
+        >
+            <div>
+                <strong style={{ color: '#57606a' }}>From:</strong> mEditor
+                &lt;info@disc.gsfc.nasa.gov&gt;
+            </div>
+            <div>
+                <strong style={{ color: '#57606a' }}>To:</strong> Jane Doe
+                &lt;jane.doe@nasa.gov&gt;
+            </div>
+            <div>
+                <strong style={{ color: '#57606a' }}>Subject:</strong>{' '}
+                <strong>Possible concurrent edits on Collection Metadata (3)</strong>
+            </div>
+        </div>
+        <div
+            style={{
+                padding: '16px',
+                fontSize: '0.95rem',
+                lineHeight: 1.55,
+            }}
+        >
+            <p style={{ marginTop: 0 }}>
+                mEditor detected possible concurrent edits on 3 Collection Metadata
+                document(s) you recently worked on:
+            </p>
+            <ul>
+                <li>
+                    <span
+                        style={{
+                            color: '#0969da',
+                            textDecoration: 'underline',
+                        }}
+                    >
+                        GPM_3IMERGHH_07
+                    </span>{' '}
+                    (jdoe saved while another user had unsaved edits)
+                </li>
+                <li>
+                    <span
+                        style={{
+                            color: '#0969da',
+                            textDecoration: 'underline',
+                        }}
+                    >
+                        M2T1NXSLV_5.12.4
+                    </span>{' '}
+                    (jdoe saved right after another update)
+                </li>
+                <li>
+                    <span
+                        style={{
+                            color: '#0969da',
+                            textDecoration: 'underline',
+                        }}
+                    >
+                        AIRS3STD_7.0
+                    </span>{' '}
+                    (jdoe saved over an older version)
+                </li>
+            </ul>
+            <p>
+                Please review the latest version(s) in mEditor to ensure your changes
+                were preserved.
+            </p>
+            <p style={{ marginBottom: 0 }}>
+                See{' '}
+                <span
+                    style={{
+                        color: '#0969da',
+                        textDecoration: 'underline',
+                    }}
+                >
+                    mEditor
+                </span>{' '}
+                for more details.
+            </p>
+        </div>
+    </div>
+</figure>
