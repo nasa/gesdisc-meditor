@@ -121,7 +121,7 @@ const EditDocumentPage = ({
             }
 
             const resolutionHint =
-                'Compare and choose which version to keep when you save, or refresh to load the latest (discards unsaved edits).'
+                'Compare and choose which version to keep when you save, or refresh this page to load the latest (discards unsaved edits).'
 
             if (update.kind === 'stateChanged') {
                 setWarningNotification(
