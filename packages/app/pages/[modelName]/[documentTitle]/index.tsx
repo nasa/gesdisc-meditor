@@ -98,6 +98,7 @@ const EditDocumentPage = ({
         useContext(AppContext)
 
     const canEdit = currentPrivileges.includes('edit')
+    const canTransition = Boolean(formData?.targetStates?.length)
     const isActivelyEditing = canEdit && isFormDirty
 
     useEffect(() => {
@@ -115,13 +116,14 @@ const EditDocumentPage = ({
                 }
             )
 
-            // Only notify users who can edit this document; read-only viewers do not need conflict warnings.
-            if (!canEdit) {
+            // Only notify users who can edit or advance the workflow; read-only viewers do not need warnings.
+            if (!canEdit && !canTransition) {
                 return
             }
 
-            const resolutionHint =
-                'Compare and choose which version to keep when you save, or refresh this page to load the latest (discards unsaved edits).'
+            const resolutionHint = canEdit
+                ? 'Compare and choose which version to keep when you save, or refresh this page to load the latest (discards unsaved edits).'
+                : "Refresh this page to load the latest version before changing this document's state."
 
             if (update.kind === 'stateChanged') {
                 setWarningNotification(
@@ -133,7 +135,7 @@ const EditDocumentPage = ({
                 )
             }
         },
-        [canEdit, modelName, documentTitle, setWarningNotification]
+        [canEdit, canTransition, modelName, documentTitle, setWarningNotification]
     )
 
     const { collaborators, liveUpdate } = useDocumentCollaboration({

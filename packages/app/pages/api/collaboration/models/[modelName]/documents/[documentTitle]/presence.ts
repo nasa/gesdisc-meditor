@@ -51,11 +51,13 @@ const handler = async (request: NextApiRequest, response: NextApiResponse) => {
         throw presenceError
     }
 
-    getCollaborationHub().publish({
-        modelName,
-        documentTitle,
-        event: { type: 'presence', data: { collaborators } },
-    })
+    if (collaborators.some(collaborator => collaborator.uid === session.user.uid)) {
+        getCollaborationHub().publish({
+            modelName,
+            documentTitle,
+            event: { type: 'presence', data: { collaborators } },
+        })
+    }
 
     return respondAsJson(collaborators, request, response)
 }

@@ -1,6 +1,6 @@
 import assert from 'assert'
 import createError from 'http-errors'
-import { privilegesForModelAndWorkflowNode } from '../auth/utilities'
+import { privilegesForModelAndWorkflowNode, rolesForModel } from '../auth/utilities'
 import type { ErrorData } from '../declarations'
 import { getDocumentsDb } from '../documents/db'
 import log from '../lib/log'
@@ -18,14 +18,16 @@ import type {
  * fresh collaborator list for SSE broadcasting.
  *
  * External context & invariants:
- * - Identity (`uid`, `name`) and `canEdit` are always derived server-side from the authenticated
- *   session and the document's current workflow node—never trusted from client request bodies.
- * - View-only users are persisted (rather than dropped) so the editor can render viewer avatars,
- *   while `isEditing` is clamped to `false` whenever `!canEdit` so viewers cannot trigger
- *   `active_editor` collision alerts.
- * - Queries `getDocumentsDb()` directly instead of `documents/service` so Phase 3's write hooks
- *   in `documents/service` can import this module without introducing a circular dependency (and
- *   avoids fetching the model+workflow twice).
+ * - Identity (`uid`, `name`), `canEdit`, and workflow transition privileges are always derived
+ *   server-side from the authenticated session and the document's current workflow state—never
+ *   trusted from client request bodies.
+ * - Only users who can currently modify the document (`canEdit`) or advance its workflow state
+ *   (`canTransition`) are persisted in `collaboration-presence`, preventing read-only viewers from
+ *   cluttering collaborator avatars or generating unnecessary DB/SSE traffic.
+ * - `isEditing` is clamped to `false` whenever `!canEdit` so Reviewers and Publishers appear as
+ *   gray viewing avatars without triggering `active_editor` collision alerts.
+ * - Queries `getDocumentsDb()` directly instead of `documents/service` so write hooks in
+ *   `documents/service` can import this module without introducing a circular dependency.
  */
 export async function updateDocumentPresence({
     modelName,
@@ -59,8 +61,9 @@ export async function updateDocumentPresence({
             )
         )
 
+        const currentState = document['x-meditor'].state
         const currentNode = modelWithWorkflow.workflow.nodes.find(
-            node => node.id === document['x-meditor'].state
+            node => node.id === currentState
         )
         const canEdit = privilegesForModelAndWorkflowNode(
             user,
@@ -68,16 +71,26 @@ export async function updateDocumentPresence({
             currentNode
         ).includes('edit')
 
+        const userRoles = rolesForModel(user, modelName)
+        const banTransitions = Boolean(document['x-meditor'].banTransitions)
+        const canTransition =
+            !banTransitions &&
+            modelWithWorkflow.workflow.edges.some(
+                edge => edge.source === currentState && userRoles.includes(edge.role)
+            )
+
         const presenceDb = await getPresenceDb()
 
-        await presenceDb.upsertPresence({
-            uid: user.uid,
-            name: user.name?.trim() || user.uid,
-            modelName,
-            documentTitle,
-            canEdit,
-            isEditing: canEdit && !!isEditing,
-        })
+        if (canEdit || canTransition) {
+            await presenceDb.upsertPresence({
+                uid: user.uid,
+                name: user.name?.trim() || user.uid,
+                modelName,
+                documentTitle,
+                canEdit,
+                isEditing: canEdit && !!isEditing,
+            })
+        }
 
         const presence = await presenceDb.getDocumentPresence({
             modelName,

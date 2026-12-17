@@ -10,26 +10,26 @@ NOTE: mEditor never deletes previous versions of a document. Every saved revisio
 
 ### Seeing Who Else Is on a Document
 
-When another user has a document open in mEditor, their initials appear in a circular avatar:
+When another user who can edit or change the [workflow state](/user-guide/workflows-and-roles) of a document has it open in mEditor, their initials appear in a circular avatar:
 
 -   In the [list of documents](/user-guide/quick-start#viewing-documents) for a model, next to the document's workflow state.
 -   In the bottom action bar of the document editor, next to the "Save" and workflow buttons, so you can see who is on the document even while scrolled down a long form.
 
 Hover over an avatar to see the user's name and whether they are viewing or editing:
 
--   A **gray avatar** ("Viewing") means the user has the document open without unsaved edits (or has view-only permissions).
+-   A **gray avatar** ("Viewing") means the user can edit or change the document's workflow state and currently has it open without unsaved edits.
 -   An **amber avatar with an orange dot** ("Actively editing") means the user has edit permissions and currently has unsaved changes in the form.
 -   If more than four other users have the document open, active editors are listed first and a **"+N"** badge shows the remaining names in its tooltip.
 
-You will only see avatars for other users, not yourself. An avatar disappears shortly after that user closes or navigates away from the document.
+You will only see avatars for other users, not yourself, and users with view-only access do not appear as avatars. An avatar disappears shortly after a user closes or navigates away from the document.
 
 ### Live Update Warnings While Editing
 
-If you have permission to edit a document and someone else saves a newer version or changes its [workflow state](/user-guide/workflows-and-roles) while you have it open, mEditor displays a warning notification near the top of the page. The [History](/user-guide/versions-and-history) panel also refreshes in the background so you can see the new version right away.
+If you have permission to edit a document or change its [workflow state](/user-guide/workflows-and-roles), and someone else saves a newer version or changes its state while you have it open, mEditor displays a warning notification near the top of the page. The [History](/user-guide/versions-and-history) panel also refreshes in the background so you can see the new version right away.
 
 Your unsaved form edits are not cleared when this warning appears. You can keep working and compare changes when you save, or refresh the page to load the latest version (which will discard any unsaved edits).
 
-NOTE: View-only users do not receive these editing warnings, and saves that do not change a document's content or workflow state will not trigger a warning.
+NOTE: View-only users do not receive these warnings, and saves that do not change a document's content or workflow state will not trigger a warning.
 
 ### Comparing Changes When You Save
 

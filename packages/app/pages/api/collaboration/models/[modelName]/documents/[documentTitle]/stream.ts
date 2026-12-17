@@ -54,8 +54,15 @@ const handler = async (request: NextApiRequest, response: NextApiResponse) => {
     const hub = getCollaborationHub()
     const connectionId = globalThis.crypto.randomUUID()
     const uid = session.user.uid
+    // View-only users are omitted from `collaboration-presence` so they don't appear as avatars;
+    // they still receive live presence snapshots without generating DB touches or peer broadcasts.
+    const isTrackedCollaborator = collaborators.some(
+        collaborator => collaborator.uid === uid
+    )
 
-    hub.registerConnection({ uid, modelName, documentTitle, connectionId })
+    if (isTrackedCollaborator) {
+        hub.registerConnection({ uid, modelName, documentTitle, connectionId })
+    }
 
     const unsubscribe = hub.subscribe({
         modelName,
@@ -67,13 +74,17 @@ const handler = async (request: NextApiRequest, response: NextApiResponse) => {
         },
     })
 
-    // Publishing after subscribing delivers the initial snapshot to this stream and notifies all
-    // other open tabs on the same document in a single step.
-    hub.publish({
-        modelName,
-        documentTitle,
-        event: { type: 'presence', data: { collaborators } },
-    })
+    if (isTrackedCollaborator) {
+        // Publishing after subscribing delivers the initial snapshot to this stream and notifies all
+        // other open tabs on the same document in a single step.
+        hub.publish({
+            modelName,
+            documentTitle,
+            event: { type: 'presence', data: { collaborators } },
+        })
+    } else if (!response.writableEnded) {
+        response.write(formatSseEvent({ type: 'presence', data: { collaborators } }))
+    }
 
     const keepAliveId = globalThis.setInterval(() => {
         if (response.writableEnded) {
@@ -82,7 +93,9 @@ const handler = async (request: NextApiRequest, response: NextApiResponse) => {
 
         // SSE comment frame resets proxy idle timers without firing client EventSource listeners.
         response.write(`: ping\n\n`)
-        void touchDocumentPresence({ uid, modelName, documentTitle })
+        if (isTrackedCollaborator) {
+            void touchDocumentPresence({ uid, modelName, documentTitle })
+        }
     }, KEEP_ALIVE_INTERVAL_MS)
 
     let isClosed = false
@@ -99,30 +112,35 @@ const handler = async (request: NextApiRequest, response: NextApiResponse) => {
         globalThis.clearInterval(keepAliveId)
         unsubscribe()
 
-        const { remainingConnections } = hub.unregisterConnection({
-            uid,
-            modelName,
-            documentTitle,
-            connectionId,
-        })
+        let remainingConnections = 0
 
-        // Only remove the user's presence row once their last tab for this document closes.
-        if (remainingConnections === 0) {
-            const [removeError, remaining] = await removeDocumentPresence({
+        if (isTrackedCollaborator) {
+            const unregistered = hub.unregisterConnection({
                 uid,
                 modelName,
                 documentTitle,
+                connectionId,
             })
+            remainingConnections = unregistered.remainingConnections
 
-            if (!removeError && remaining) {
-                hub.publish({
+            // Only remove the user's presence row once their last tab for this document closes.
+            if (remainingConnections === 0) {
+                const [removeError, remaining] = await removeDocumentPresence({
+                    uid,
                     modelName,
                     documentTitle,
-                    event: {
-                        type: 'presence',
-                        data: { collaborators: remaining },
-                    },
                 })
+
+                if (!removeError && remaining) {
+                    hub.publish({
+                        modelName,
+                        documentTitle,
+                        event: {
+                            type: 'presence',
+                            data: { collaborators: remaining },
+                        },
+                    })
+                }
             }
         }
 

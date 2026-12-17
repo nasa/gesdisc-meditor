@@ -3,6 +3,7 @@ import type { User } from '../../declarations'
 import { getDb } from '../../lib/connections'
 import alertsModel from '../../models/__tests__/__fixtures__/models/alerts.json'
 import editPublishWorkflow from '../../workflows/__tests__/__fixtures__/edit-publish.json'
+import editReviewPublishWorkflow from '../../workflows/__tests__/__fixtures__/edit-review-publish.json'
 import { removeDocumentPresence, updateDocumentPresence } from '../service'
 
 const mockAlertDocument = {
@@ -28,11 +29,25 @@ const authorUser: User = {
     roles: [{ model: 'Alerts', role: 'Author' }],
 }
 
+const secondAuthorUser: User = {
+    id: 'charlie',
+    uid: 'charlie',
+    name: 'Charlie Author',
+    roles: [{ model: 'Alerts', role: 'Author' }],
+}
+
 const viewerUser: User = {
     id: 'bob',
     uid: 'bob',
     name: 'Bob Viewer',
     roles: [{ model: 'Alerts', role: 'Post-Publish Reviewer' }],
+}
+
+const publisherUser: User = {
+    id: 'pat',
+    uid: 'pat',
+    name: 'Pat Publisher',
+    roles: [{ model: 'Alerts', role: 'Publisher' }],
 }
 
 describe('Collaboration Service', () => {
@@ -58,7 +73,7 @@ describe('Collaboration Service', () => {
         ])
     })
 
-    test('derives identity and canEdit on the server, persists view-only users, and clamps isEditing when user cannot edit', async () => {
+    test('persists editors and excludes view-only users from presence', async () => {
         const [authorError, afterAuthor] = await updateDocumentPresence({
             modelName: 'Alerts',
             documentTitle: 'Test Alert',
@@ -75,7 +90,7 @@ describe('Collaboration Service', () => {
             isEditing: true,
         })
 
-        // View-only user sends isEditing: true; server must persist them as a viewer with isEditing clamped to false
+        // View-only user has neither edit nor workflow transition privileges on Draft -> omitted from presence
         const [viewerError, afterViewer] = await updateDocumentPresence({
             modelName: 'Alerts',
             documentTitle: 'Test Alert',
@@ -84,12 +99,55 @@ describe('Collaboration Service', () => {
         })
 
         expect(viewerError).toBeNull()
-        expect(afterViewer).toHaveLength(2)
+        expect(afterViewer).toHaveLength(1)
+        expect(afterViewer.find(c => c.uid === 'bob')).toBeUndefined()
+    })
 
-        const bob = afterViewer.find(c => c.uid === 'bob')
-        expect(bob).toMatchObject({
-            uid: 'bob',
-            name: 'Bob Viewer',
+    test('persists Publishers only on states where they have workflow transitions, with isEditing clamped to false', async () => {
+        await db
+            .collection('Models')
+            .updateOne(
+                { name: 'Alerts' },
+                { $set: { workflow: editReviewPublishWorkflow.name } }
+            )
+        await db.collection('Workflows').insertOne({ ...editReviewPublishWorkflow })
+
+        // On Draft, Publisher has no edit or outgoing transition privileges -> omitted
+        const [draftError, onDraft] = await updateDocumentPresence({
+            modelName: 'Alerts',
+            documentTitle: 'Test Alert',
+            user: publisherUser,
+            isEditing: true,
+        })
+        expect(draftError).toBeNull()
+        expect(onDraft).toHaveLength(0)
+
+        // Move document to Approved where Publisher can Publish / Reject -> persisted as viewing
+        await db.collection('Alerts').updateOne(
+            { title: 'Test Alert' },
+            {
+                $push: {
+                    'x-meditor.states': {
+                        source: 'Under Review',
+                        target: 'Approved',
+                        modifiedOn: '2026-12-14T12:05:00.000Z',
+                        modifiedBy: 'reviewer',
+                    },
+                },
+            }
+        )
+
+        const [approvedError, onApproved] = await updateDocumentPresence({
+            modelName: 'Alerts',
+            documentTitle: 'Test Alert',
+            user: publisherUser,
+            isEditing: true,
+        })
+        expect(approvedError).toBeNull()
+        expect(onApproved).toHaveLength(1)
+        expect(onApproved[0]).toMatchObject({
+            uid: 'pat',
+            name: 'Pat Publisher',
             canEdit: false,
             isEditing: false,
         })
@@ -116,7 +174,7 @@ describe('Collaboration Service', () => {
         await updateDocumentPresence({
             modelName: 'Alerts',
             documentTitle: 'Test Alert',
-            user: viewerUser,
+            user: secondAuthorUser,
             isEditing: false,
         })
 
@@ -127,6 +185,6 @@ describe('Collaboration Service', () => {
         })
 
         expect(removeError).toBeNull()
-        expect(remaining.map(c => c.uid)).toEqual(['bob'])
+        expect(remaining.map(c => c.uid)).toEqual(['charlie'])
     })
 })
