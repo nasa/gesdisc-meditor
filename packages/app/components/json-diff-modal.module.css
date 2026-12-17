@@ -63,6 +63,7 @@
 .body {
     flex: 1 1 auto;
     overflow: auto;
+    scrollbar-gutter: stable;
     padding: 0 20px 16px;
 }
 

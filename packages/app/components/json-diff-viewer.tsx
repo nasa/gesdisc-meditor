@@ -166,48 +166,6 @@ const JsonDiffViewer = ({
         </span>
     )
 
-    // react-diff-viewer-continued only renders `leftTitle` in unified mode (ignoring `rightTitle`),
-    // so combine both color-coded labels and their colocated actions when `splitView` is off.
-    const leftTitle = compareWithUnsaved ? (
-        splitView ? (
-            <div className={styles.diffPaneHeader}>
-                {theirsBadge}
-                {leftTitleAction}
-            </div>
-        ) : (
-            <div className={styles.unifiedPaneHeader}>
-                <div className={styles.unifiedHeaderGroup}>
-                    {theirsBadge}
-                    {leftTitleAction}
-                </div>
-                <div className={styles.unifiedHeaderGroup}>
-                    {yoursBadge}
-                    {rightTitleAction}
-                </div>
-            </div>
-        )
-    ) : undefined
-
-    const rightTitle =
-        compareWithUnsaved && splitView ? (
-            <div className={styles.diffPaneHeader}>
-                {yoursBadge}
-                {rightTitleAction}
-            </div>
-        ) : undefined
-
-    const diffStyles = compareWithUnsaved
-        ? {
-              titleBlock: {
-                  position: 'sticky' as const,
-                  top: 0,
-                  zIndex: 2,
-                  background: '#f8f9fa',
-                  boxShadow: 'inset 0 -1px 0 #dee2e6',
-              },
-          }
-        : undefined
-
     return (
         <>
             {!hideHeader && (
@@ -300,12 +258,23 @@ const JsonDiffViewer = ({
                     reset the workflow state.
                 </div>
             )}
+            {/* Render one shared sticky header bar outside ReactDiffViewer so toggling
+                between side-by-side and unified views produces zero layout shift. */}
+            {compareWithUnsaved && (
+                <div className={styles.conflictDiffHeader}>
+                    <div className={styles.conflictDiffPane}>
+                        {theirsBadge}
+                        {leftTitleAction}
+                    </div>
+                    <div className={styles.conflictDiffPane}>
+                        {yoursBadge}
+                        {rightTitleAction}
+                    </div>
+                </div>
+            )}
             <ReactDiffViewer
                 oldValue={leftValue}
                 newValue={rightValue}
-                leftTitle={leftTitle}
-                rightTitle={rightTitle}
-                styles={diffStyles}
                 splitView={splitView}
                 showDiffOnly={false}
             />

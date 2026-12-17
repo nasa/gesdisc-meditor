@@ -26,38 +26,40 @@ const Toast = () => {
     }
 
     return (
-        <BSToast
-            onClose={hideNotification}
-            show={show}
-            className={styles.toast}
-            style={{
-                border: 'none',
-                boxShadow: 'none',
-                overflow: 'visible',
-            }}
-            delay={notification?.type === 'warning' ? 6000 : 3000}
-            autohide={!isPaused}
-            onMouseEnter={() => setIsPaused(true)}
-            onMouseLeave={() => setIsPaused(false)}
-            onFocus={() => setIsPaused(true)}
-            onBlur={handleBlur}
-        >
-            <BSToast.Body
-                role={notification?.type === 'warning' ? 'alert' : 'status'}
-                className={`${styles.body} ${styles[notification?.type]}`}
+        <div role="region" aria-label="Notifications">
+            <BSToast
+                onClose={hideNotification}
+                show={show}
+                className={styles.toast}
+                style={{
+                    border: 'none',
+                    boxShadow: 'none',
+                    overflow: 'visible',
+                }}
+                delay={notification?.type === 'warning' ? 6000 : 3000}
+                autohide={!isPaused}
+                onMouseEnter={() => setIsPaused(true)}
+                onMouseLeave={() => setIsPaused(false)}
+                onFocus={() => setIsPaused(true)}
+                onBlur={handleBlur}
             >
-                {notification?.message}
-
-                <button
-                    type="button"
-                    className={`close ml-2 mb-1 ${styles.dismissButton}`}
-                    onClick={hideNotification}
+                <BSToast.Body
+                    role={notification?.type === 'warning' ? 'alert' : 'status'}
+                    className={`${styles.body} ${styles[notification?.type]}`}
                 >
-                    <span aria-hidden="true">×</span>
-                    <span className="sr-only">Close</span>
-                </button>
-            </BSToast.Body>
-        </BSToast>
+                    {notification?.message}
+
+                    <button
+                        type="button"
+                        className={`close ml-2 mb-1 ${styles.dismissButton}`}
+                        onClick={hideNotification}
+                    >
+                        <span aria-hidden="true">×</span>
+                        <span className="sr-only">Close</span>
+                    </button>
+                </BSToast.Body>
+            </BSToast>
+        </div>
     )
 }
 
