@@ -276,16 +276,26 @@ const EditDocumentPage = ({
             )
 
         if (hasNewerServerVersion) {
-            const sameWorkflowState =
-                !serverState || !formData?.state || serverState === formData.state
+            const initialState = model?.workflow?.edges?.find(
+                edge => edge.source === 'Init'
+            )?.target
+            const noWorkflowStateRegression =
+                !serverState ||
+                !formData?.state ||
+                serverState === formData.state ||
+                (Boolean(initialState) && serverState === initialState)
             const matchesCurrentEdits = hasSameDocumentContent(latestDoc, document)
             const matchesLoadedBase = hasSameDocumentContent(latestDoc, loadedDoc)
 
             // Only interrupt with the conflict diff when there is an actual data
             // or workflow-state divergence. If the newer server revision matches
-            // either our current edits or the version we started from (in the same
-            // state), advance the base timestamp so the backend also sees a clean save.
-            if (sameWorkflowState && (matchesCurrentEdits || matchesLoadedBase)) {
+            // either our current edits or the version we started from—and is either
+            // in the same state we loaded or already in the workflow's initial state
+            // that Save produces—advance the base timestamp for a clean save.
+            if (
+                noWorkflowStateRegression &&
+                (matchesCurrentEdits || matchesLoadedBase)
+            ) {
                 return persistDocument(document, serverModifiedOn)
             }
 
