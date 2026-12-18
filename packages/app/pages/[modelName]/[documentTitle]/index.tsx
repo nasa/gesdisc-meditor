@@ -30,6 +30,7 @@ import { privilegesForModelAndWorkflowNode } from 'auth/utilities'
 import { refreshDataInPlace } from '../../../lib/next'
 import { treeify } from '../../../lib/treeify'
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { useSession } from 'next-auth/react'
 import { useLocalStorage } from '../../../lib/use-localstorage.hook'
 import { useRouter } from 'next/router'
 import type { NextPageContext } from 'next'
@@ -98,6 +99,8 @@ const EditDocumentPage = ({
     const { setSuccessNotification, setWarningNotification, setErrorNotification } =
         useContext(AppContext)
 
+    const { status: sessionStatus } = useSession()
+    const isAuthenticated = sessionStatus === 'authenticated'
     const canEdit = currentPrivileges.includes('edit')
     const canTransition = Boolean(formData?.targetStates?.length)
     const isActivelyEditing = canEdit && isFormDirty
@@ -183,6 +186,7 @@ const EditDocumentPage = ({
         documentTitle,
         currentUid,
         isEditing: isActivelyEditing,
+        enabled: isAuthenticated,
         onRemoteUpdate: handleRemoteUpdate,
     })
 

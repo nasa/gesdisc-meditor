@@ -22,6 +22,7 @@ export type LiveDocumentUpdate =
 export type UseDocumentCollaborationOptions = DocumentKey & {
     currentUid: string
     isEditing: boolean
+    enabled?: boolean
     onRemoteUpdate?: (update: LiveDocumentUpdate) => void
 }
 
@@ -47,6 +48,7 @@ export function useDocumentCollaboration({
     documentTitle,
     currentUid,
     isEditing,
+    enabled = true,
     onRemoteUpdate,
 }: UseDocumentCollaborationOptions): DocumentCollaborationState {
     const [collaborators, setCollaborators] = useState<CollaboratorPresence[]>([])
@@ -68,11 +70,13 @@ export function useDocumentCollaboration({
     // Open the document's SSE stream for presence snapshots and remote save/state events.
     useEffect(() => {
         if (
+            !enabled ||
             !modelName ||
             !documentTitle ||
             typeof window === 'undefined' ||
             typeof EventSource === 'undefined'
         ) {
+            setCollaborators([])
             return
         }
 
@@ -139,17 +143,25 @@ export function useDocumentCollaboration({
             onRemoteUpdateRef.current?.(update)
         }
 
+        // Fail closed on network sleep/disconnect or auth expiry so stale avatars
+        // from an earlier session never remain frozen on screen.
+        const handleError = () => {
+            setCollaborators([])
+        }
+
         eventSource.addEventListener('presence', handlePresence)
         eventSource.addEventListener('documentSaved', handleDocumentSaved)
         eventSource.addEventListener('stateChanged', handleStateChanged)
+        eventSource.addEventListener('error', handleError)
 
         return () => {
             eventSource.removeEventListener('presence', handlePresence)
             eventSource.removeEventListener('documentSaved', handleDocumentSaved)
             eventSource.removeEventListener('stateChanged', handleStateChanged)
+            eventSource.removeEventListener('error', handleError)
             eventSource.close()
         }
-    }, [modelName, documentTitle, currentUid])
+    }, [enabled, modelName, documentTitle, currentUid])
 
     // Send a lightweight POST only when `isEditing` flips (stream connect already initializes `false`).
     useEffect(() => {
@@ -160,6 +172,12 @@ export function useDocumentCollaboration({
         // Abort any previously queued leave beacon before updating state.
         leaveBeaconControllerRef.current?.abort()
         leaveBeaconControllerRef.current = null
+
+        if (!enabled) {
+            hasSentInitialEditingRef.current = false
+            lastSentEditingRef.current = false
+            return
+        }
 
         if (!hasSentInitialEditingRef.current) {
             hasSentInitialEditingRef.current = true
@@ -179,7 +197,9 @@ export function useDocumentCollaboration({
             documentTitle,
             isEditing,
         }).then(([error, updated]) => {
-            if (!error && updated) {
+            if (error) {
+                setCollaborators([])
+            } else if (updated) {
                 setCollaborators(updated)
             }
         })
@@ -193,7 +213,7 @@ export function useDocumentCollaboration({
                 signal: controller.signal,
             })
         }
-    }, [modelName, documentTitle, isEditing])
+    }, [enabled, modelName, documentTitle, isEditing])
 
     // Cancel any queued deferred leave beacon on clean unmount (SSE close handles removal).
     useEffect(() => {

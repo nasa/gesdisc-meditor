@@ -9,6 +9,7 @@ import { getDocumentsForModel } from '../../documents/service'
 import { getModels, getModelWithWorkflow } from '../../models/service'
 import { NotFound } from 'http-errors'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSession } from 'next-auth/react'
 import { useRouter } from 'next/router'
 import type { NextPageContext } from 'next'
 import type { ParsedUrlQuery } from 'querystring'
@@ -74,6 +75,8 @@ const ModelPage = ({
     currentUid = '',
 }: ModelPageProps) => {
     const router = useRouter()
+    const { status: sessionStatus } = useSession()
+    const isAuthenticated = sessionStatus === 'authenticated'
     const modelName = router.query.modelName as string
     const [searchOptions, setSearchOptions] = useState<DocumentsSearchOptions>(
         getSearchOptionsFromParams(router.query)
@@ -84,22 +87,36 @@ const ModelPage = ({
         setPresence(initialPresence)
     }, [modelName, initialPresence])
 
+    useEffect(() => {
+        if (!isAuthenticated) {
+            setPresence([])
+        }
+    }, [isAuthenticated])
+
     const refreshCollaborationSummary = useCallback(() => {
-        if (!currentUid || !model?.name) {
+        if (!isAuthenticated || !currentUid || !model?.name) {
+            setPresence([])
             return
         }
 
         void fetchModelCollaborationSummary(model.name).then(([error, summary]) => {
-            if (!error && summary) {
+            if (error) {
+                setPresence([])
+            } else if (summary) {
                 setPresence(summary.presence)
             }
         })
-    }, [currentUid, model?.name])
+    }, [isAuthenticated, currentUid, model?.name])
 
     // Keep list-view avatars fresh when returning to the tab or while keeping
     // the model list open, without opening an SSE stream per model.
     useEffect(() => {
-        if (!currentUid || !model?.name || typeof window === 'undefined') {
+        if (
+            !isAuthenticated ||
+            !currentUid ||
+            !model?.name ||
+            typeof window === 'undefined'
+        ) {
             return
         }
 
