@@ -78,7 +78,9 @@ const EditDocumentPage = ({
     const [currentVersion, setCurrentVersion] = useState<string | null>(null)
     const [form, setForm] = useState(null)
     const [formData, setFormData] = useState(pageDocument)
-    const [loadedDoc, setLoadedDoc] = useState<any>(() => pageDocument?.doc ?? null)
+    const [loadedDoc, setLoadedDoc] = useState<any>(() =>
+        cloneDeep(pageDocument?.doc ?? null)
+    )
     const [history, setHistory] = useState<History[]>(documentHistory)
     const [oldVersion, setOldVersion] = useState<string | null>(null)
     const [diffModalOpen, setDiffModalOpen] = useState(false)
@@ -220,7 +222,7 @@ const EditDocumentPage = ({
         setSourceChangeBlock(true)
 
         setFormData(adaptDocumentToLegacyDocument(versionedDocument))
-        setLoadedDoc(versionedDocument)
+        setLoadedDoc(cloneDeep(versionedDocument))
 
         setTimeout(() => {
             setSourceChangeBlock(false)
@@ -496,7 +498,11 @@ const EditDocumentPage = ({
                 currentVersion={currentVersion}
                 oldVersion={oldVersion}
                 onVersionSelected={versionSelected}
-                unsavedDocument={formData}
+                unsavedDocument={
+                    pendingSaveDocument
+                        ? { ...formData, doc: pendingSaveDocument }
+                        : formData
+                }
                 latestServerDocument={latestServerDocument}
                 onClose={handleCloseDiffModal}
                 onOverwriteNewerVersion={handleOverwriteNewerVersion}
