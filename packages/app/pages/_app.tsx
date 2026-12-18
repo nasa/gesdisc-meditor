@@ -75,6 +75,8 @@ const App = ({
 
             <SessionProvider session={session} basePath="/meditor/api/auth">
                 <AppStore>
+                    <Toast />
+
                     {theme !== 'edpub' && <Header />}
 
                     <Layout>
@@ -83,8 +85,6 @@ const App = ({
                             theme={theme}
                             user={session?.user}
                         />
-
-                        <Toast />
                     </Layout>
                 </AppStore>
             </SessionProvider>

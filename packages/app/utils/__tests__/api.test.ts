@@ -1,4 +1,4 @@
-import { parseResponse } from '../api'
+import { parseResponse, safeDecodeURIComponent } from '../api'
 
 describe('parseResponse', () => {
     const responseMock = {
@@ -33,5 +33,24 @@ describe('parseResponse', () => {
         )
         const resultText = await parseResponse(responseMock)
         expect(resultText).toEqual(await responseMock.text())
+    })
+})
+
+describe('safeDecodeURIComponent', () => {
+    test('decodes valid percent-encoded segments once (including already-decoded slashes)', () => {
+        expect(safeDecodeURIComponent('Collection%20Metadata')).toBe(
+            'Collection Metadata'
+        )
+        expect(safeDecodeURIComponent('Foo%2FBar')).toBe('Foo/Bar')
+        expect(safeDecodeURIComponent('Already Decoded')).toBe('Already Decoded')
+    })
+
+    test('preserves strings containing literal percent signs instead of throwing URIError', () => {
+        expect(safeDecodeURIComponent('100% Cloud Cover')).toBe('100% Cloud Cover')
+        expect(safeDecodeURIComponent('50%')).toBe('50%')
+    })
+
+    test('decodes at most once without looping on double-encoded values', () => {
+        expect(safeDecodeURIComponent('Foo%252FBar')).toBe('Foo%2FBar')
     })
 })

@@ -1,10 +1,15 @@
 import PageTitle from '../../components/page-title'
 import SearchBar from '../../components/search/search-bar'
 import SearchList from '../../components/search/search-list'
+import { getServerSession } from '../../auth/user'
+import { fetchModelCollaborationSummary } from '../../collaboration/http'
+import { getModelPresence } from '../../collaboration/service'
+import type { CollaboratorPresence } from '../../collaboration/types'
 import { getDocumentsForModel } from '../../documents/service'
 import { getModels, getModelWithWorkflow } from '../../models/service'
 import { NotFound } from 'http-errors'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSession } from 'next-auth/react'
 import { useRouter } from 'next/router'
 import type { NextPageContext } from 'next'
 import type { ParsedUrlQuery } from 'querystring'
@@ -34,21 +39,111 @@ function getParamsFromSearchOptions(
     return new URLSearchParams({ ...usedSearchOptions })
 }
 
+const COLLABORATION_REFRESH_MS = 30_000
+
 interface ModelPageProps {
     model: ModelWithWorkflow
     allModels: Model[]
     documents: Document[]
+    initialPresence: CollaboratorPresence[]
+    currentUid: string
+}
+
+function groupByDocumentTitle<T extends { documentTitle: string }>(
+    items: T[]
+): Record<string, T[]> {
+    const grouped: Record<string, T[]> = {}
+
+    for (const item of items) {
+        if (!grouped[item.documentTitle]) {
+            grouped[item.documentTitle] = []
+        }
+        grouped[item.documentTitle].push(item)
+    }
+
+    return grouped
 }
 
 /**
  * renders the model page with the model's documents in a searchable/filterable list
  */
-const ModelPage = ({ model, allModels, documents }: ModelPageProps) => {
+const ModelPage = ({
+    model,
+    allModels,
+    documents,
+    initialPresence = [],
+    currentUid = '',
+}: ModelPageProps) => {
     const router = useRouter()
+    const { status: sessionStatus } = useSession()
+    const isAuthenticated = sessionStatus === 'authenticated'
     const modelName = router.query.modelName as string
     const [searchOptions, setSearchOptions] = useState<DocumentsSearchOptions>(
         getSearchOptionsFromParams(router.query)
     )
+    const [presence, setPresence] = useState<CollaboratorPresence[]>(initialPresence)
+
+    useEffect(() => {
+        setPresence(initialPresence)
+    }, [modelName, initialPresence])
+
+    useEffect(() => {
+        if (!isAuthenticated) {
+            setPresence([])
+        }
+    }, [isAuthenticated])
+
+    const refreshCollaborationSummary = useCallback(() => {
+        if (!isAuthenticated || !currentUid || !model?.name) {
+            setPresence([])
+            return
+        }
+
+        void fetchModelCollaborationSummary(model.name).then(([error, summary]) => {
+            if (error) {
+                setPresence([])
+            } else if (summary) {
+                setPresence(summary.presence)
+            }
+        })
+    }, [isAuthenticated, currentUid, model?.name])
+
+    // Keep list-view avatars fresh when returning to the tab or while keeping
+    // the model list open, without opening an SSE stream per model.
+    useEffect(() => {
+        if (
+            !isAuthenticated ||
+            !currentUid ||
+            !model?.name ||
+            typeof window === 'undefined'
+        ) {
+            return
+        }
+
+        const handleFocus = () => refreshCollaborationSummary()
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === 'visible') {
+                refreshCollaborationSummary()
+            }
+        }
+
+        window.addEventListener('focus', handleFocus)
+        document.addEventListener('visibilitychange', handleVisibilityChange)
+
+        const intervalId = window.setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                refreshCollaborationSummary()
+            }
+        }, COLLABORATION_REFRESH_MS)
+
+        return () => {
+            window.removeEventListener('focus', handleFocus)
+            document.removeEventListener('visibilitychange', handleVisibilityChange)
+            window.clearInterval(intervalId)
+        }
+    }, [currentUid, model?.name, refreshCollaborationSummary])
+
+    const presenceByTitle = useMemo(() => groupByDocumentTitle(presence), [presence])
 
     const isFirstRun = useRef(true)
     useEffect(() => {
@@ -139,6 +234,8 @@ const ModelPage = ({ model, allModels, documents }: ModelPageProps) => {
                         searchOptions={searchOptions}
                         onSortChange={handleSortChange}
                         onFilterChange={handleFilterChange}
+                        presenceByTitle={presenceByTitle}
+                        currentUid={currentUid}
                     />
                 )}
             </div>
@@ -159,17 +256,24 @@ export async function getServerSideProps(ctx: NextPageContext) {
     }
 
     const searchOptions = getSearchOptionsFromParams(ctx.query)
+    const session = await getServerSession(ctx.req, ctx.res)
+    const currentUid = session?.user?.uid ?? ''
 
-    // fetch documents, applying search, filter, or sort
-    const [documentsError, documents] = await getDocumentsForModel(
-        modelName,
-        searchOptions
-    )
+    // Only expose active collaborator presence to signed-in users.
+    const [[documentsError, documents], [presenceError, initialPresence]] =
+        await Promise.all([
+            getDocumentsForModel(modelName, searchOptions),
+            currentUid
+                ? getModelPresence({ modelName: model.name })
+                : Promise.resolve([null, []] as const),
+        ])
 
     const props = {
         allModels,
         model,
         documents: !!documentsError ? null : documents,
+        initialPresence: !presenceError && initialPresence ? initialPresence : [],
+        currentUid,
     }
 
     return { props }

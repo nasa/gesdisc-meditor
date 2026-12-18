@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { useContext, useState } from 'react'
 import { FaRegClone } from 'react-icons/fa'
 import { IoMdTrash } from 'react-icons/io'
+import type { CollaboratorPresence } from '../../collaboration/types'
 import {
     removeUnsavedDocumentFromLS,
     UnsavedDocument,
@@ -10,8 +11,9 @@ import {
 import type { Document } from '../../documents/types'
 import { AppContext } from '../app-store'
 import CloneDocumentModal from '../document/clone-document-modal'
+import CollaboratorAvatars from '../document/collaborator-avatars'
 import DocumentStateBadge from '../document/document-state-badge'
-import { privilegesForModelAndWorkflowNode, rolesForModel } from 'auth/utilities'
+import { privilegesForModelAndWorkflowNode } from 'auth/utilities'
 import { useSession } from 'next-auth/react'
 import IconButton from '../icon-button'
 import StateBadge from '../state-badge'
@@ -26,6 +28,8 @@ interface SearchResultProps {
     isLocalDocument?: boolean
     selectedDocuments?: any
     toggleDocumentSelection?: Function
+    collaborators?: CollaboratorPresence[]
+    currentUid?: string
 }
 
 const SearchResult = ({
@@ -37,10 +41,12 @@ const SearchResult = ({
     isLocalDocument,
     selectedDocuments,
     toggleDocumentSelection,
+    collaborators = [],
+    currentUid = '',
 }: SearchResultProps) => {
     const { setSuccessNotification } = useContext(AppContext)
     const [showCloneDocumentModal, setShowCloneDocumentModal] = useState(false)
-    const { data: session, status } = useSession()
+    const { data: session } = useSession()
 
     const currentPrivileges = privilegesForModelAndWorkflowNode(
         session?.user,
@@ -112,6 +118,16 @@ const SearchResult = ({
                         dangerouslySetInnerHTML={{ __html: document.title }}
                     />
                 </Link>
+                {!isLocalDocument && collaborators.length > 0 && (
+                    <div className={styles.collaborationIndicators}>
+                        <CollaboratorAvatars
+                            collaborators={collaborators}
+                            currentUid={currentUid}
+                            size="sm"
+                            tooltipPlacement="top"
+                        />
+                    </div>
+                )}
             </div>
 
             <div>
@@ -123,7 +139,11 @@ const SearchResult = ({
                 )}
             </div>
 
-            <div>{format(new Date(document.modifiedOn), 'M/d/yy, h:mm aaa')}</div>
+            <div>
+                <time dateTime={document.modifiedOn} suppressHydrationWarning>
+                    {format(new Date(document.modifiedOn), 'M/d/yy, h:mm aaa')}
+                </time>
+            </div>
 
             <div>{document.modifiedBy}</div>
 
@@ -149,7 +169,7 @@ const SearchResult = ({
                 documentTitle={document.title}
                 show={showCloneDocumentModal}
                 onCancel={() => setShowCloneDocumentModal(false)}
-                onSuccess={newDocument => {
+                onSuccess={() => {
                     setShowCloneDocumentModal(false)
                     onCloned()
                 }}
