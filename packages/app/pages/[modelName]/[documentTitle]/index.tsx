@@ -127,6 +127,14 @@ const EditDocumentPage = ({
 
         handledCompareVersionRef.current = compareVersion
 
+        // Strip `compare` from the URL once consumed so subsequent reloads (Save,
+        // state transitions, or manual refresh) do not keep re-opening the modal.
+        if (typeof window !== 'undefined') {
+            const cleanUrl = new URL(window.location.href)
+            cleanUrl.searchParams.delete('compare')
+            window.history.replaceState(window.history.state, '', cleanUrl.toString())
+        }
+
         if (!hasMatchingVersion) {
             return
         }
@@ -188,6 +196,7 @@ const EditDocumentPage = ({
 
     function reloadDocument() {
         const parser = new URL(window.location.href)
+        parser.searchParams.delete('compare')
         parser.searchParams.set('reload', 'true')
         window.location.href = parser.href
     }
