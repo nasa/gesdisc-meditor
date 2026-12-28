@@ -17,16 +17,4 @@
     handle /meditor/docs* {
         reverse_proxy {$DOCS_HOST}:3030
     }
-
-    handle /meditor/notebookviewer* {
-        reverse_proxy {$NOTEBOOKVIEWER_HOST}:8080
-    }
-
-    handle /meditor/monitor* {
-        reverse_proxy {$MONITOR_HOST}:9000
-    }
-
-    handle /meditor/monitor/api/websocket* {
-        reverse_proxy {$MONITOR_HOST}:9000
-    }
 }
