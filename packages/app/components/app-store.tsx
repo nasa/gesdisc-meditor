@@ -2,13 +2,14 @@ import { createContext, useState } from 'react'
 
 export interface Notification {
     message: String
-    type?: 'ok' | 'error'
+    type?: 'ok' | 'warning' | 'error'
 }
 
 const DEFAULTS = {
     notification: null,
     setNotification: (_notification: Notification) => {},
     setSuccessNotification: (_message: String) => {},
+    setWarningNotification: (_message: String) => {},
     setErrorNotification: (_message: String) => {},
 }
 
@@ -21,6 +22,10 @@ const AppStore = props => {
         setNotification({ message, type: 'ok' })
     }
 
+    function setWarningNotification(message) {
+        setNotification({ message, type: 'warning' })
+    }
+
     function setErrorNotification(message) {
         setNotification({ message, type: 'error' })
     }
@@ -29,6 +34,7 @@ const AppStore = props => {
         notification,
         setNotification,
         setSuccessNotification,
+        setWarningNotification,
         setErrorNotification,
     }
 

@@ -46,7 +46,8 @@ async function fetchDocument(
                 modelName
             )}/documents/${encodeURIComponent(documentTitle)}${
                 documentVersion ? `/${documentVersion}` : ''
-            }`
+            }`,
+            { cache: 'no-store' }
         )
 
         if (!response.ok) {

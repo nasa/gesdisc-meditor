@@ -36,3 +36,74 @@
 .buttonContainer {
     margin-left: 20px;
 }
+
+.conflictDiffHeader {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    background-color: #f8f9fa;
+    border-left: 1px solid #dee2e6;
+    border-right: 1px solid #dee2e6;
+    border-bottom: 1px solid #dee2e6;
+    font-size: 0.875rem;
+    line-height: 1.4;
+}
+
+.conflictDiffPane {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px;
+}
+
+.conflictDiffPane + .conflictDiffPane {
+    border-left: 1px solid #dee2e6;
+}
+
+@media (max-width: 768px) {
+    .conflictDiffHeader {
+        grid-template-columns: 1fr;
+    }
+
+    .conflictDiffPane + .conflictDiffPane {
+        border-left: none;
+        border-top: 1px solid #dee2e6;
+    }
+}
+
+.theirsBadge,
+.yoursBadge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+    font-size: 0.85rem;
+}
+
+.theirsBadge {
+    background-color: #ffeef0;
+    border: 1px solid #f5c6cb;
+    color: #86181d;
+}
+
+.yoursBadge {
+    background-color: #e6ffed;
+    border: 1px solid #b7ebc6;
+    color: #176f2c;
+}
+
+.stateChangeNotice {
+    margin: 10px 0 0;
+    padding: 8px 12px;
+    border-radius: 4px;
+    border: 1px solid #f0ad4e;
+    background-color: #fff3cd;
+    color: #5c3a00;
+    font-size: 0.875rem;
+    line-height: 1.45;
+}

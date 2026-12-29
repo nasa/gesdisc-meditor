@@ -63,6 +63,52 @@ class DocumentsDb {
         return !!document
     }
 
+    /**
+     * Fetches the latest non-deleted revision's metadata, workflow state, and
+     * body for pre-save collision and no-op detection without running the full
+     * privilege aggregation pipeline.
+     */
+    async getLatestDocumentSnapshot({
+        documentTitle,
+        modelName,
+        titleProperty,
+    }: {
+        documentTitle: string
+        modelName: string
+        titleProperty: string
+    }): Promise<{
+        modifiedOn: string
+        modifiedBy: string
+        state?: string
+        document: Record<string, unknown>
+    } | null> {
+        const latest = await this.#db.collection(modelName).findOne(
+            {
+                [titleProperty]: documentTitle,
+                'x-meditor.deletedOn': { $exists: false },
+            },
+            {
+                sort: { 'x-meditor.modifiedOn': -1 },
+            }
+        )
+
+        if (!latest?.['x-meditor']?.modifiedOn) {
+            return null
+        }
+
+        const states = latest['x-meditor'].states
+        const lastState = Array.isArray(states) ? states[states.length - 1] : null
+
+        return {
+            modifiedOn: latest['x-meditor'].modifiedOn,
+            // Credit the user who performed the latest state transition (when present)
+            // so saving over someone else's recent publish isn't mistaken for a self-edit.
+            modifiedBy: lastState?.modifiedBy || latest['x-meditor'].modifiedBy,
+            state: lastState?.target,
+            document: makeSafeObjectIDs(latest),
+        }
+    }
+
     async getDocument(
         documentTitle: string,
         documentVersion: string,

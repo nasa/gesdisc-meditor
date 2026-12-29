@@ -6,6 +6,7 @@ process.env.TZ = 'GMT' // ensure all tests use GMT time, both locally and on CI 
 
 const jestOverwrites = {
     testEnvironment: 'node',
+    modulePaths: ['<rootDir>'],
     watchPathIgnorePatterns: [
         '<rootDir>/cypress/',
         '<rootDir>/.next/',

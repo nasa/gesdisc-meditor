@@ -22,6 +22,7 @@ const sidebars = {
                 'user-guide/workflows-and-roles',
                 'user-guide/using-comments',
                 'user-guide/versions-and-history',
+                'user-guide/collaborating-on-documents',
                 'user-guide/search-syntax',
                 'user-guide/bulk-updates',
             ],

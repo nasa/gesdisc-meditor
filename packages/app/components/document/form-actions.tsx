@@ -23,8 +23,10 @@ const FormActions = ({
     onUpdateState = (target: string) => {},
     onDelete = null,
     CustomActions = null,
+    TrailingContent = null,
     allowValidationErrors = false,
     largeModel = false,
+    onDirtyChange = (_isDirty: boolean) => {},
 }) => {
     const canSave = privileges.includes('edit') || privileges.includes('create')
     const router = useRouter()
@@ -48,6 +50,10 @@ const FormActions = ({
 
         setIsDirty(!isEqual(initialFormData, data))
     }, [formData])
+
+    useEffect(() => {
+        onDirtyChange(isDirty)
+    }, [isDirty, onDirtyChange])
 
     // subscribe to route change so we can
     useEffect(() => {
@@ -134,8 +140,17 @@ const FormActions = ({
             }
         }
 
+        const saveResult = await onSave(formData)
+
+        // Allow `onSave` to intercept (for example, opening the conflict diff modal)
+        // without clearing dirty state or leaving the save spinner stuck.
+        if (saveResult === false) {
+            setIsSaving(false)
+            return
+        }
+
         setIsDirty(false)
-        onSave(formData)
+        setIsSaving(false)
     }
 
     function handleStateUpdate(target) {
@@ -175,7 +190,7 @@ const FormActions = ({
     /**
      * if there are no actions on the bar, just hide the bar!
      */
-    if (!onDelete && !canSave && !showActions && !CustomActions) {
+    if (!onDelete && !canSave && !showActions && !CustomActions && !TrailingContent) {
         return <></>
     }
 
@@ -183,7 +198,7 @@ const FormActions = ({
 
     return (
         <div className={`container-fluid ${styles.container}`}>
-            <div>
+            <div className={styles.startActions}>
                 {onDelete && (
                     <Button variant="outline-danger" onClick={confirmAndHandleDelete}>
                         Delete
@@ -241,6 +256,10 @@ const FormActions = ({
 
                 {CustomActions}
             </div>
+
+            {TrailingContent && (
+                <div className={styles.trailingContent}>{TrailingContent}</div>
+            )}
         </div>
     )
 }

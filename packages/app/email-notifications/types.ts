@@ -3,6 +3,7 @@ export interface EmailMessage {
     cc: string[]
     subject: string
     body: string
+    htmlBody?: string
     link: EmailMessageLink
     createdOn: string
 }

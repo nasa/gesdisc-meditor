@@ -7,6 +7,7 @@ import { IoMdArrowDropdown } from 'react-icons/io'
 import { useEffect, useState } from 'react'
 import type { DocumentsSearchOptions, ModelWithWorkflow } from '../../models/types'
 import type { Document } from '../../documents/types'
+import type { CollaboratorPresence } from '../../collaboration/types'
 
 interface SearchListProps {
     documents: Document[]
@@ -16,6 +17,8 @@ interface SearchListProps {
     onRefreshList: Function
     onSortChange: Function
     onFilterChange: Function
+    presenceByTitle?: Record<string, CollaboratorPresence[]>
+    currentUid?: string
 }
 
 /**
@@ -29,6 +32,8 @@ const SearchList = ({
     searchOptions,
     onSortChange,
     onFilterChange,
+    presenceByTitle = {},
+    currentUid = '',
 }: SearchListProps) => {
     const [currentPage, setCurrentPage] = useState(0)
     const [localDocuments, setLocalDocuments] = useState([])
@@ -43,7 +48,7 @@ const SearchList = ({
     }, [])
 
     // combine local storage documents (unsaved) with database documents
-    let listDocuments = [].concat(localDocuments, documents)
+    const listDocuments = [].concat(localDocuments, documents)
 
     function refreshLocalDocuments() {
         setLocalDocuments(findUnsavedDocumentsByModel(model.name))
@@ -112,18 +117,20 @@ const SearchList = ({
                 searchOptions={searchOptions}
                 onFilterChange={onFilterChange}
             />
-            <div className={styles.select}>
-                <input
-                    type="checkbox"
-                    id="select-all-checkbox"
-                    checked={
-                        listDocuments.length > 0 &&
-                        listDocuments.length === selectedDocuments.length
-                    }
-                    onChange={toggleAllSelection}
-                />
-                <label htmlFor="select-all-checkbox">Select All</label>
-            </div>
+            {listDocuments.length > 0 && (
+                <div className={styles.select}>
+                    <input
+                        type="checkbox"
+                        id="select-all-checkbox"
+                        checked={
+                            listDocuments.length > 0 &&
+                            listDocuments.length === selectedDocuments.length
+                        }
+                        onChange={toggleAllSelection}
+                    />
+                    <label htmlFor="select-all-checkbox">Select All</label>
+                </div>
+            )}
 
             {listDocuments.length > 0 && (
                 <div className={styles.grid}>
@@ -163,6 +170,10 @@ const SearchList = ({
                                         toggleDocumentSelection={
                                             toggleDocumentSelection
                                         }
+                                        collaborators={
+                                            presenceByTitle[document.title] ?? []
+                                        }
+                                        currentUid={currentUid}
                                     />
                                 )
                             }

@@ -10,9 +10,12 @@ const port = 3000
 const CLUSTER_ID = process.env.MEDITOR_NATS_CLUSTER_ID || 'test-cluster'
 const CLIENT_ID = process.env.MEDITOR_NATS_CLIENT_ID || 'meditor_notifier'
 const SERVER = process.env.MEDITOR_NATS_SERVER || 'nats://meditor_nats:4222'
-const CHANNEL_NAME = process.env.MEDITOR_NATS_NOTIFICATIONS_CHANNEL || 'meditor-notifications'
+const CHANNEL_NAME =
+    process.env.MEDITOR_NATS_NOTIFICATIONS_CHANNEL || 'meditor-notifications'
 
-log.notice(`Attempting to connect client (${CLIENT_ID}) to NATS (Cluster: ${CLUSTER_ID}, Server: ${SERVER})`)
+log.notice(
+    `Attempting to connect client (${CLIENT_ID}) to NATS (Cluster: ${CLUSTER_ID}, Server: ${SERVER})`
+)
 
 const stan = nats.connect(CLUSTER_ID, CLIENT_ID, SERVER)
 
@@ -23,7 +26,7 @@ stan.on('connect', () => {
     log.notice('Connected to NATS successfully')
 
     //callback that gets trigger when NATS is unhealthy
-    stan.on('connection_lost', (error) => {
+    stan.on('connection_lost', error => {
         isHealthy = false
         console.log('disconnected from NATS', error)
     })
@@ -37,11 +40,10 @@ process.on('SIGTERM', () => {
     stan.close()
 })
 
-
-// route handler to check meditor notifier it self is healthy 
+// route handler to check meditor notifier it self is healthy
 app.get('/health', (req, res) => {
-    res.status(200).json({ isHealthy });
-});
+    res.status(200).json({ isHealthy })
+})
 
 app.listen(port, () => {
     console.log(`Meditor notifier listening on port ${port}`)
@@ -49,7 +51,7 @@ app.listen(port, () => {
 
 /**
  * handle message received from the subscribed NATS channel
- * @param {*} message 
+ * @param {*} message
  */
 async function handleMessage(message) {
     log.debug('Message received, processing now ', message.getData())
@@ -57,12 +59,14 @@ async function handleMessage(message) {
     const parsedMessage = JSON.parse(message.getData())
 
     try {
+        const htmlBody = parsedMessage.htmlBody || parsedMessage.body
+
         await sendMail(
             parsedMessage.subject,
             parsedMessage.body,
-            `${parsedMessage.body}<p>See <a href="${parsedMessage.link.url}">${parsedMessage.link.label}</a> for more details.</p>`,
+            `${htmlBody}<p>See <a href="${parsedMessage.link.url}">${parsedMessage.link.label}</a> for more details.</p>`,
             parsedMessage.to.join(),
-            parsedMessage.cc.join(),
+            parsedMessage.cc.join()
         )
 
         log.debug('Successfully processed message, sending acknowledgement to NATS')
@@ -76,7 +80,7 @@ async function handleMessage(message) {
 /**
  * A durable subscription means that NATS can keep track of which messages a client received
  * in the event of client downtime.
- * @param {string} channel 
+ * @param {string} channel
  */
 function getDurableSubscriptionToChannel(channel) {
     let options = stan.subscriptionOptions()

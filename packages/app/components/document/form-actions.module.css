@@ -3,15 +3,37 @@
     box-shadow: 0 -0.125rem 0.25rem rgba(0, 0, 0, 0.075);
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    row-gap: 8px;
     position: fixed;
     bottom: 0;
     left: 0;
-    height: 50px;
+    min-height: 50px;
+    padding-block: 6px;
     width: 100%;
     z-index: 200;
 }
 
+.startActions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.trailingContent {
+    display: flex;
+    align-items: center;
+}
+
+/* Give avatars generous visual separation from document buttons when buttons are present */
+.startActions:not(:empty) + .trailingContent {
+    margin-inline-start: 28px;
+    padding-inline-start: 20px;
+    border-inline-start: 1px solid #dee2e6;
+}
+
 .button {
-    margin-left: 10px;
+    margin: 0;
 }
