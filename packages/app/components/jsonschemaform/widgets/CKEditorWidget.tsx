@@ -50,7 +50,7 @@ function CKEditorWidget(props: WidgetProps) {
         autoGrow_bottomSpace: 30,
         filebrowserUploadUrl: props.formContext.imageUploadUrl || '/images/upload',
         filebrowserUploadMethod: 'form',
-        extraPlugins: 'youtube,arcgisstorymap,indentblock,worldview,jupyterNotebook',
+        extraPlugins: 'youtube,arcgisstorymap,indentblock,worldview',
         extraAllowedContent: 'iframe(*)',
         allowedContent: true,
         contentsCss: [
